@@ -476,6 +476,50 @@ static void TestChainedToItself()
     CHECK(value == L"Loop", L"comment not read");
 }
 
+static FILETIME GetLastWrite(const std::wstring& path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    CHECK(GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data), L"could not read file times");
+    return data.ftLastWriteTime;
+}
+
+static void TestPreserveDateModified()
+{
+    std::wstring file = g_work + L"\\dated.txt";
+    CreateTestFile(file);
+
+    // Back-date the file to 1 January 2001
+    SYSTEMTIME st = { 2001, 1, 1, 1, 12, 0, 0, 0 };
+    FILETIME old;
+    SystemTimeToFileTime(&st, &old);
+    HANDLE h = CreateFileW(file.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE, L"could not open file");
+    SetFileTime(h, nullptr, nullptr, &old);
+    CloseHandle(h);
+
+    DWORD one = 1;
+    CHECK(RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"PreserveDateModified", REG_DWORD, &one, sizeof(one)) == ERROR_SUCCESS,
+        L"could not set PreserveDateModified");
+    try
+    {
+        WriteString(file, PKEY_Comment, L"Kept date");
+    }
+    catch (...)
+    {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"PreserveDateModified");
+        throw;
+    }
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"PreserveDateModified");
+    FILETIME after = GetLastWrite(file);
+    CHECK(CompareFileTime(&after, &old) == 0, L"Date Modified changed although PreserveDateModified was set");
+    CHECK(ReadString(file, PKEY_Comment) == L"Kept date", L"comment not written");
+
+    // Without the setting, writing metadata updates Date Modified as before
+    WriteString(file, PKEY_Comment, L"New date");
+    after = GetLastWrite(file);
+    CHECK(CompareFileTime(&after, &old) > 0, L"Date Modified not updated without PreserveDateModified");
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3)
@@ -515,6 +559,7 @@ int wmain(int argc, wchar_t** argv)
         Run(L"Chained handler in-process", TestChainedInProcess);
         Run(L"Chained handler in a surrogate process", TestChainedOutOfProcess);
         Run(L"Chained to itself", TestChainedToItself);
+        Run(L"Preserve Date Modified", TestPreserveDateModified);
     }
 
     wprintf(L"\n%d of %d tests failed\n", g_failures, g_tests);

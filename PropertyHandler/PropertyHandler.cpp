@@ -352,6 +352,7 @@ HRESULT CPropertyHandler::Commit()
         if (_changed.empty())
             return S_OK;
 
+        CPreserveDateModified preserveDate(_path);
         IPropertyStore* pFileStore = NULL;
         HRESULT hr = OpenMetadataStore(_path, true, &pFileStore);
         if (SUCCEEDED(hr))
@@ -369,6 +370,7 @@ HRESULT CPropertyHandler::Commit()
             if (SUCCEEDED(hr))
                 hr = pFileStore->Commit();
             pFileStore->Release();
+            preserveDate.Restore();
         }
         else
             hr = ExplainOpenFailure(_path, hr);

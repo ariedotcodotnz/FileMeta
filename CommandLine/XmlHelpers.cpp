@@ -8,6 +8,7 @@
 #include <strsafe.h>
 #include <direct.h>
 #include <shobjidl.h>
+#include "..\Common\FileMetaSettings.h"
 
 using namespace TCLAP;
 
@@ -566,6 +567,8 @@ void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile)
 
 	if (GetStgOpenStorageEx())
 	{
+		// Declared first, so that it puts Date Modified back after the metadata has been closed
+		CPreserveDateModified preserveDate(targetFile);
 		ComPtr<IPropertySetStorage> pPropSetStg;
 		ComPtr<IPropertyStore> pStore;	
 
@@ -714,6 +717,8 @@ void DeleteMetadata (wstring targetFile)
 
 	if (GetStgOpenStorageEx())
 	{
+		// Declared first, so that it puts Date Modified back after the metadata has been closed
+		CPreserveDateModified preserveDate(targetFile);
 		ComPtr<IPropertySetStorage> pPropSetStg;
 		ComPtr<IEnumSTATPROPSETSTG> penum;
 		STATPROPSETSTG statpropsetstg;

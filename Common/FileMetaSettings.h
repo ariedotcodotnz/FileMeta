@@ -30,6 +30,10 @@ namespace FileMetaSettings
     //   2 = always in a separate process; if that cannot be done, show only FileMeta's own properties.
     static const WCHAR ChainedHandlerIsolation[] = L"ChainedHandlerIsolation";
 
+    // DWORD: 1 = put a file's Date Modified back after FileMeta has written its metadata (default 0).
+    // Backup and sync programs that go by Date Modified will then not notice that the metadata has changed.
+    static const WCHAR PreserveDateModified[] = L"PreserveDateModified";
+
     inline bool ReadDword(HKEY root, REGSAM view, PCWSTR name, DWORD& value)
     {
         HKEY key;
@@ -143,3 +147,50 @@ namespace FileMetaPaths
         return ext;
     }
 }
+
+// Writing metadata to a file's alternate data streams updates its Date Modified. If the user has asked for that
+// not to happen (setting PreserveDateModified, upstream issue #105), this remembers Date Modified before the write
+// and puts it back afterwards. Restore must be called, or the object destroyed, after the metadata is closed.
+class CPreserveDateModified
+{
+public:
+    explicit CPreserveDateModified(const std::wstring& path) : _active(false)
+    {
+        if (FileMetaSettings::GetDword(FileMetaSettings::PreserveDateModified, 0) == 0)
+            return;
+        _path = FileMetaPaths::ToExtendedPath(path);
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (GetFileAttributesExW(_path.c_str(), GetFileExInfoStandard, &data))
+        {
+            _lastWrite = data.ftLastWriteTime;
+            _active = true;
+        }
+    }
+
+    ~CPreserveDateModified()
+    {
+        Restore();
+    }
+
+    void Restore()
+    {
+        if (!_active)
+            return;
+        _active = false;
+        HANDLE h = CreateFileW(_path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            SetFileTime(h, nullptr, nullptr, &_lastWrite);
+            CloseHandle(h);
+        }
+    }
+
+private:
+    CPreserveDateModified(const CPreserveDateModified&) = delete;
+    CPreserveDateModified& operator=(const CPreserveDateModified&) = delete;
+
+    std::wstring _path;
+    FILETIME _lastWrite;
+    bool _active;
+};
