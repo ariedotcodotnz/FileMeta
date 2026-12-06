@@ -263,7 +263,7 @@ namespace
         values.clear();
         PROPVARIANT value;
         HRESULT hr = store->GetValue(prop.key, &value);
-        if (SUCCEEDED(hr) && value.vt != VT_EMPTY)
+        if (SUCCEEDED(hr) && (value.vt & VT_VECTOR))
         {
             PWSTR* elements = nullptr;
             ULONG count = 0;
@@ -277,6 +277,15 @@ namespace
                 }
                 CoTaskMemFree(elements);
             }
+        }
+        else if (SUCCEEDED(hr) && value.vt != VT_EMPTY)
+        {
+            // A single value, which may be a number, as for Rating
+            PWSTR text = nullptr;
+            hr = PropVariantToStringAlloc(value, &text);
+            if (SUCCEEDED(hr))
+                values.push_back(text);
+            CoTaskMemFree(text);
         }
         PropVariantClear(&value);
         return hr;
