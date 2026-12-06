@@ -34,6 +34,11 @@ namespace FileMetaSettings
     // Backup and sync programs that go by Date Modified will then not notice that the metadata has changed.
     static const WCHAR PreserveDateModified[] = L"PreserveDateModified";
 
+    // DWORD: 1 = make the XML files that metadata is exported to hidden (default 0), so that they can be kept
+    // beside the files they belong to, as a backup, without cluttering the folder (upstream issue #132).
+    // The command line's --hidden switch does the same for one export.
+    static const WCHAR HideExportedXml[] = L"HideExportedXml";
+
     inline bool ReadDword(HKEY root, REGSAM view, PCWSTR name, DWORD& value)
     {
         HKEY key;

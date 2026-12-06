@@ -889,6 +889,37 @@ static void TestMenuBadXml()
     CHECK(ReadString(file, PKEY_Comment) == L"Caf\x00E9", L"UTF-8 file read as '%s'", ReadString(file, PKEY_Comment).c_str());
 }
 
+static void TestMenuHideExportedXml()
+{
+    // With HideExportedXml set, new XML files are hidden, and visible ones are hidden when exported to again
+    std::wstring file = g_work + L"\\hide setting.txt";
+    std::wstring xml = file + L".metadata.xml";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"Hidden");
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    CHECK_HR(InvokeMenu(menu.Get(), MenuExport));
+    DWORD attributes = GetFileAttributesW(xml.c_str());
+    CHECK(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN) == 0, L"XML file hidden without the setting");
+
+    DWORD one = 1;
+    CHECK(RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"HideExportedXml", REG_DWORD, &one, sizeof(one)) == ERROR_SUCCESS,
+        L"could not set HideExportedXml");
+    HRESULT hr = InvokeMenu(menu.Get(), MenuExport);
+    std::wstring other = g_work + L"\\hide setting 2.txt";
+    CreateTestFile(other);
+    WriteString(other, PKEY_Comment, L"Hidden too");
+    ComPtr<IContextMenu> otherMenu = OpenMenu({ other });
+    HRESULT hrOther = InvokeMenu(otherMenu.Get(), MenuExport);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"HideExportedXml");
+    CHECK_HR(hr);
+    CHECK_HR(hrOther);
+
+    attributes = GetFileAttributesW(xml.c_str());
+    CHECK(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN), L"existing XML file not hidden");
+    attributes = GetFileAttributesW((other + L".metadata.xml").c_str());
+    CHECK(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN), L"new XML file not hidden");
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3)
@@ -962,6 +993,8 @@ int wmain(int argc, wchar_t** argv)
         Run(L"Chained handler in a surrogate process", TestChainedOutOfProcess);
         Run(L"Chained to itself", TestChainedToItself);
         Run(L"Preserve Date Modified", TestPreserveDateModified);
+        if (g_menuDll)
+            Run(L"Hide exported XML files", TestMenuHideExportedXml);
     }
 
     wprintf(L"\n%d of %d tests failed\n", g_failures, g_tests);

@@ -697,7 +697,7 @@ void DeleteMetadata (wstring targetFile)
 // Metadata XML files are UTF-16 with a byte order mark and CRLF line endings, as FileMeta has always written them.
 // The file APIs are given paths in the \\?\ form where needed, so that files with long paths can be exported
 // and imported (upstream issue #157).
-void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc)
+void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc, bool hidden)
 {
 	// writing to a string rather than directly to the stream is odd, but writing directly does not compile
 	// (trying to access a private constructor on traits - a typically arcane template issue)
@@ -718,12 +718,13 @@ void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc)
 	// keeps the XML files hidden beside their files (upstream issue #132). So an existing file is opened as it is,
 	// keeping its attributes, and cut to the new length once it has been written.
 	wstring path = FileMetaPaths::ToExtendedPath(xmlFile);
-	HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, hidden ? FILE_ATTRIBUTE_HIDDEN : FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE)
 	{
 		DWORD err = GetLastError();
 		throw CPHException(err, HRESULT_FROM_WIN32(err), IDS_E_XML_OPEN_2, err, xmlFile.c_str());
 	}
+	bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
 
 	DWORD cb = static_cast<DWORD>(text.size() * sizeof(WCHAR));
 	DWORD written = 0;
@@ -738,6 +739,14 @@ void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc)
 
 	if (err != ERROR_SUCCESS)
 		throw CPHException(err, HRESULT_FROM_WIN32(err), IDS_E_XML_WRITE_2, err, xmlFile.c_str());
+
+	// A new file was created hidden; an existing one that was visible is hidden now
+	if (hidden && existed)
+	{
+		DWORD attributes = GetFileAttributesW(path.c_str());
+		if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN) == 0)
+			SetFileAttributesW(path.c_str(), attributes | FILE_ATTRIBUTE_HIDDEN);
+	}
 }
 
 namespace

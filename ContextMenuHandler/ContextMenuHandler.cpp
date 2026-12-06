@@ -347,6 +347,7 @@ IFACEMETHODIMP CContextMenuHandler::InvokeCommand(LPCMINVOKECOMMANDINFO pici)
 
 void CContextMenuHandler::Export()
 {
+    bool hidden = FileMetaSettings::GetDword(FileMetaSettings::HideExportedXml, 0) != 0;
     for (const wstring& file : m_files)
     {
         // In the multi-file case, we know only that at least one of the files has our context menu,
@@ -357,7 +358,7 @@ void CContextMenuHandler::Export()
         // Build an XML document containing the metadata, as Explorer sees it for files with another property handler
         xml_document<WCHAR> doc;
         ExportMetadata(&doc, file, m_exportOnly);
-        WriteMetadataXmlFile(file + MetadataFileSuffix, &doc);
+        WriteMetadataXmlFile(file + MetadataFileSuffix, &doc, hidden);
     }
 }
 

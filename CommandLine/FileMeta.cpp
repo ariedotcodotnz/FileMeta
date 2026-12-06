@@ -63,6 +63,10 @@ int wmain(int argc, WCHAR* argv[])
 		SwitchArg xmlConsoleSwitch(L"c",L"console",L"Output XML to console instead of file (only valid for --export)",false);
 		cmd.add( xmlConsoleSwitch );
 
+		// Define hidden XML file switch (upstream issue #132)
+		SwitchArg hiddenSwitch(L"H",L"hidden",L"Make the XML files hidden (only valid for --export)",false);
+		cmd.add( hiddenSwitch );
+
 		// Define target file
 		UnlabeledMultiArg<wstring> fileArg(L"file",L"Names of target files", true,L"file name",false);
 		cmd.add( fileArg );
@@ -99,6 +103,9 @@ int wmain(int argc, WCHAR* argv[])
 			if (!exportSwitch.isSet())
 				throw ArgException(L"-v can only be used with -e", L"explorer");
 		}
+		if (hiddenSwitch.isSet() && (!exportSwitch.isSet() || xmlConsoleSwitch.isSet()))
+			throw ArgException(L"-H can only be used with -e, to write XML files", L"hidden");
+		bool hideXml = hiddenSwitch.isSet() || FileMetaSettings::GetDword(FileMetaSettings::HideExportedXml, 0) != 0;
 
 		for (auto pos = targetFiles.begin(); pos != targetFiles.end(); ++pos)
 		{
@@ -167,7 +174,7 @@ int wmain(int argc, WCHAR* argv[])
 					}
 					else
 					{
-						WriteMetadataXmlFile(xmlFile, &doc);
+						WriteMetadataXmlFile(xmlFile, &doc, hideXml);
 						wcout << L"Exported metadata to " << xmlFile << endl;
 					}
 				}

@@ -68,7 +68,8 @@ void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMT
 void DeleteMetadata (wstring targetFile);
 
 // The XML files that metadata is exported to and imported from. Both throw CPHException on error.
-void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc);
+// hidden makes the XML file hidden; a file that is already hidden stays hidden either way.
+void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc, bool hidden = false);
 void ReadMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc);
 
 
