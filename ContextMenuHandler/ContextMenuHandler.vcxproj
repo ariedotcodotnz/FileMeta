@@ -47,6 +47,8 @@
     <None Include="FileMetaContextMenuHandler.def" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\FileMetaSettings.h" />
+    <ClInclude Include="..\Common\MetadataStorage.h" />
     <ClInclude Include="..\CommandLine\XmlHelpers.h" />
     <ClInclude Include="dll.h" />
     <ClInclude Include="..\CommandLine\rapidxml.hpp" />
@@ -60,7 +62,6 @@
     <ClCompile Include="..\CommandLine\XmlHelpers.cpp" />
     <ClCompile Include="ContextMenuHandler.cpp" />
     <ClCompile Include="Dll.cpp" />
-    <ClCompile Include="ExportContextMenuHandler.cpp" />
     <ClCompile Include="RegisterExtension.cpp" />
   </ItemGroup>
   <ItemGroup>

@@ -215,9 +215,9 @@ static void TestUnicode()
     CHECK(ReadString(file, PKEY_Comment) == value, L"unicode comment not read back");
 }
 
-static void TestLongPath()
+// Explorer passes paths longer than MAX_PATH when long paths are enabled (upstream issue #157)
+static std::wstring MakeLongFolder()
 {
-    // Explorer passes paths longer than MAX_PATH when long paths are enabled (upstream issue #157)
     std::wstring dir = g_work;
     while (dir.size() < 300)
     {
@@ -225,8 +225,38 @@ static void TestLongPath()
         BOOL created = CreateDirectoryW(ExtendedPath(dir).c_str(), nullptr);
         CHECK(created || GetLastError() == ERROR_ALREADY_EXISTS, L"could not create folder (%lu)", GetLastError());
     }
+    return dir;
+}
+
+// The NTFS property sets of a file whose path is MAX_PATH or longer can only be opened through its short (8.3)
+// path. A volume can have short names turned off, and then FileMeta can only fail cleanly.
+static bool HasShortPath(const std::wstring& path)
+{
+    std::wstring extended = ExtendedPath(path);
+    std::vector<WCHAR> buffer(extended.size() + 1);
+    DWORD cch = GetShortPathNameW(extended.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (cch == 0 || cch >= buffer.size())
+        return false;
+    std::wstring shortPath(buffer.data(), cch);
+    if (shortPath.compare(0, 4, L"\\\\?\\") == 0)
+        shortPath = shortPath.substr(4);
+    return shortPath.size() < MAX_PATH;
+}
+
+static void TestLongPath()
+{
+    std::wstring dir = MakeLongFolder();
     std::wstring file = dir + L"\\long path file with a long name as well.txt";
     CreateTestFile(file);
+    if (!HasShortPath(file))
+    {
+        // Writing must fail without crashing, and reading must give nothing
+        wprintf(L"    (no short names on this volume, so only checking for a clean failure)\n");
+        ComPtr<IPropertyStore> store;
+        CHECK(FAILED(OpenHandler(file, WriteMode, store)), L"opened a long path with no short name for writing");
+        CHECK(ReadString(file, PKEY_Comment).empty(), L"read a comment that was never written");
+        return;
+    }
     WriteString(file, PKEY_Comment, L"Long path comment");
     CHECK(ReadString(file, PKEY_Comment) == L"Long path comment", L"long path comment not read back");
 }
@@ -546,14 +576,340 @@ static void TestPreserveDateModified()
     CHECK(CompareFileTime(&after, &old) > 0, L"Date Modified not updated without PreserveDateModified");
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The context menu handler, loaded from FileMetaContextMenuHandler.dll in the same way
+
+static HMODULE g_menuDll = nullptr;
+
+// Hands the context menu handler a list of files, as Explorer does, or a data object with no files in it
+class CFileDataObject : public IDataObject
+{
+public:
+    CFileDataObject(const std::vector<std::wstring>& files, bool hasFiles) : _ref(1), _files(files), _hasFiles(hasFiles) {}
+
+    IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv)
+    {
+        if (riid == IID_IUnknown || riid == IID_IDataObject)
+        {
+            *ppv = static_cast<IDataObject*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    IFACEMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&_ref); }
+    IFACEMETHODIMP_(ULONG) Release() { long ref = InterlockedDecrement(&_ref); if (ref == 0) delete this; return ref; }
+
+    IFACEMETHODIMP GetData(FORMATETC* pfe, STGMEDIUM* pstm)
+    {
+        if (!_hasFiles || pfe->cfFormat != CF_HDROP || (pfe->tymed & TYMED_HGLOBAL) == 0)
+            return DV_E_FORMATETC;
+        size_t cch = 1;
+        for (const auto& file : _files)
+            cch += file.size() + 1;
+        HGLOBAL h = GlobalAlloc(GHND, sizeof(DROPFILES) + cch * sizeof(WCHAR));
+        if (h == nullptr)
+            return E_OUTOFMEMORY;
+        DROPFILES* df = static_cast<DROPFILES*>(GlobalLock(h));
+        df->pFiles = sizeof(DROPFILES);
+        df->fWide = TRUE;
+        WCHAR* p = reinterpret_cast<WCHAR*>(df + 1);
+        for (const auto& file : _files)
+        {
+            memcpy(p, file.c_str(), (file.size() + 1) * sizeof(WCHAR));
+            p += file.size() + 1;
+        }
+        *p = L'\0';
+        GlobalUnlock(h);
+        pstm->tymed = TYMED_HGLOBAL;
+        pstm->hGlobal = h;
+        pstm->pUnkForRelease = nullptr;
+        return S_OK;
+    }
+    IFACEMETHODIMP GetDataHere(FORMATETC*, STGMEDIUM*) { return E_NOTIMPL; }
+    IFACEMETHODIMP QueryGetData(FORMATETC* pfe) { return (_hasFiles && pfe->cfFormat == CF_HDROP) ? S_OK : DV_E_FORMATETC; }
+    IFACEMETHODIMP GetCanonicalFormatEtc(FORMATETC*, FORMATETC* pOut) { pOut->ptd = nullptr; return E_NOTIMPL; }
+    IFACEMETHODIMP SetData(FORMATETC*, STGMEDIUM*, BOOL) { return E_NOTIMPL; }
+    IFACEMETHODIMP EnumFormatEtc(DWORD, IEnumFORMATETC**) { return E_NOTIMPL; }
+    IFACEMETHODIMP DAdvise(FORMATETC*, DWORD, IAdviseSink*, DWORD*) { return OLE_E_ADVISENOTSUPPORTED; }
+    IFACEMETHODIMP DUnadvise(DWORD) { return OLE_E_ADVISENOTSUPPORTED; }
+    IFACEMETHODIMP EnumDAdvise(IEnumSTATDATA**) { return OLE_E_ADVISENOTSUPPORTED; }
+
+private:
+    long _ref;
+    std::vector<std::wstring> _files;
+    bool _hasFiles;
+};
+
+// The CLSIDs in ContextMenuHandler\dll.h
+#ifdef _WIN64
+static const WCHAR* MenuClsid = L"{28D14D00-2D80-4956-9657-9D50C8BB47A5}";
+static const WCHAR* ExportMenuClsid = L"{DE4C4CAF-C564-4EEA-9FF7-C46FB8023818}";
+#else
+static const WCHAR* MenuClsid = L"{DA38301B-BE91-4397-B2C8-E27A0BD80CC5}";
+static const WCHAR* ExportMenuClsid = L"{5A677F18-527D-42B3-BAA0-9785D3A8256F}";
+#endif
+
+static HRESULT CreateMenuHandler(bool exportOnly, ComPtr<IShellExtInit>& init)
+{
+    typedef HRESULT(STDAPICALLTYPE* PFN_GETCLASSOBJECT)(REFCLSID, REFIID, void**);
+    auto pfn = reinterpret_cast<PFN_GETCLASSOBJECT>(GetProcAddress(g_menuDll, "DllGetClassObject"));
+    if (!pfn)
+        return HRESULT_FROM_WIN32(GetLastError());
+    CLSID clsid;
+    HRESULT hr = CLSIDFromString(exportOnly ? ExportMenuClsid : MenuClsid, &clsid);
+    ComPtr<IClassFactory> factory;
+    if (SUCCEEDED(hr))
+        hr = pfn(clsid, IID_PPV_ARGS(&factory));
+    if (SUCCEEDED(hr))
+        hr = factory->CreateInstance(nullptr, IID_PPV_ARGS(&init));
+    return hr;
+}
+
+static HRESULT InitializeMenu(IShellExtInit* init, const std::vector<std::wstring>& files, bool hasFiles = true)
+{
+    ComPtr<IDataObject> data;
+    data.Attach(new CFileDataObject(files, hasFiles));
+    return init->Initialize(nullptr, data.Get(), nullptr);
+}
+
+static ComPtr<IContextMenu> OpenMenu(const std::vector<std::wstring>& files, bool exportOnly = false)
+{
+    ComPtr<IShellExtInit> init;
+    CHECK_HR(CreateMenuHandler(exportOnly, init));
+    CHECK_HR(InitializeMenu(init.Get(), files));
+    ComPtr<IContextMenu> menu;
+    CHECK_HR(init.As(&menu));
+    return menu;
+}
+
+struct MenuItem
+{
+    std::wstring text;
+    UINT id;
+    bool grayed;
+};
+
+static const UINT FirstCommand = 100;
+
+// Asks the handler for its items, and returns the text of the Metadata submenu and its items
+static std::vector<MenuItem> QueryMenu(IContextMenu* menu, std::wstring& submenuText, HRESULT& hr)
+{
+    std::vector<MenuItem> items;
+    submenuText.clear();
+    HMENU hMenu = CreatePopupMenu();
+    hr = menu->QueryContextMenu(hMenu, 0, FirstCommand, FirstCommand + 100, CMF_NORMAL);
+    if (GetMenuItemCount(hMenu) > 0)
+    {
+        WCHAR buffer[4096];
+        MENUITEMINFOW mii = { sizeof(mii) };
+        mii.fMask = MIIM_SUBMENU | MIIM_STRING;
+        mii.dwTypeData = buffer;
+        mii.cch = ARRAYSIZE(buffer);
+        if (GetMenuItemInfoW(hMenu, 0, TRUE, &mii))
+        {
+            submenuText = buffer;
+            for (int i = 0; mii.hSubMenu != nullptr && i < GetMenuItemCount(mii.hSubMenu); i++)
+            {
+                MENUITEMINFOW item = { sizeof(item) };
+                item.fMask = MIIM_STRING | MIIM_ID | MIIM_STATE;
+                item.dwTypeData = buffer;
+                item.cch = ARRAYSIZE(buffer);
+                if (GetMenuItemInfoW(mii.hSubMenu, i, TRUE, &item))
+                    items.push_back({ buffer, item.wID, (item.fState & MFS_GRAYED) != 0 });
+            }
+        }
+    }
+    DestroyMenu(hMenu);
+    return items;
+}
+
+static std::vector<MenuItem> QueryMenu(IContextMenu* menu)
+{
+    std::wstring submenuText;
+    HRESULT hr;
+    std::vector<MenuItem> items = QueryMenu(menu, submenuText, hr);
+    CHECK_HR(hr);
+    return items;
+}
+
+// Runs a command as Explorer would, but asking for no message boxes
+static HRESULT InvokeMenu(IContextMenu* menu, UINT offset)
+{
+    CMINVOKECOMMANDINFO ici = { sizeof(ici) };
+    ici.fMask = CMIC_MASK_FLAG_NO_UI;
+    ici.lpVerb = MAKEINTRESOURCEA(offset);
+    ici.nShow = SW_SHOWNORMAL;
+    return menu->InvokeCommand(&ici);
+}
+
+static const UINT MenuExport = 0, MenuImport = 1, MenuDelete = 2;
+
+static bool Exists(const std::wstring& path)
+{
+    return GetFileAttributesW(ExtendedPath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+static void TestMenuItems()
+{
+    std::wstring file = g_work + L"\\menu.txt";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"Menu comment");
+
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    std::wstring submenuText;
+    HRESULT hr;
+    std::vector<MenuItem> items = QueryMenu(menu.Get(), submenuText, hr);
+    CHECK(hr == MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 4), L"QueryContextMenu returned 0x%08X", hr);
+
+    // "M" is Explorer's shortcut for Rename (upstream issue #142)
+    CHECK(submenuText == L"Met&adata", L"submenu is '%s'", submenuText.c_str());
+    CHECK(items.size() == 3, L"%zu items", items.size());
+    CHECK(items[0].text == L"&Export to menu.txt.metadata.xml", L"export item is '%s'", items[0].text.c_str());
+    CHECK(items[0].id == FirstCommand + MenuExport && !items[0].grayed, L"export item wrong");
+    CHECK(items[1].id == FirstCommand + MenuImport && items[1].grayed, L"import item not greyed with no XML file");
+    CHECK(items[2].id == FirstCommand + MenuDelete && !items[2].grayed, L"delete item greyed with metadata present");
+
+    // Initializing again must not add the files again, which would make it a multiple selection
+    ComPtr<IShellExtInit> init;
+    CHECK_HR(menu.As(&init));
+    CHECK_HR(InitializeMenu(init.Get(), { file }));
+    items = QueryMenu(menu.Get());
+    CHECK(items.size() == 3 && items[0].text == L"&Export to menu.txt.metadata.xml", L"files added again by a second Initialize");
+
+    // The export-only handler, for file types with another property handler, offers only Export
+    ComPtr<IContextMenu> exportMenu = OpenMenu({ file }, true);
+    items = QueryMenu(exportMenu.Get());
+    CHECK(items.size() == 1 && items[0].id == FirstCommand + MenuExport, L"export-only menu has %zu items", items.size());
+    CHECK(InvokeMenu(exportMenu.Get(), MenuDelete) == E_INVALIDARG, L"export-only menu ran Delete");
+}
+
+static void TestMenuNotFiles()
+{
+    // Some items, such as some Start menu entries, are not files; the handler must then add nothing (upstream issue #14)
+    ComPtr<IShellExtInit> init;
+    CHECK_HR(CreateMenuHandler(false, init));
+    HRESULT hr = InitializeMenu(init.Get(), {}, false);
+    CHECK(FAILED(hr), L"Initialize accepted a data object with no files");
+    ComPtr<IContextMenu> menu;
+    CHECK_HR(init.As(&menu));
+    std::wstring submenuText;
+    std::vector<MenuItem> items = QueryMenu(menu.Get(), submenuText, hr);
+    CHECK(hr == MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 0) && submenuText.empty(), L"items added with no files");
+}
+
+// Export, delete and import through the menu, which FileMeta 1.6 could not do for a file with a long path,
+// and where building the menu brought Explorer down (upstream issue #157)
+static void ExportDeleteImport(const std::wstring& file)
+{
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"Round trip");
+    std::wstring xml = file + L".metadata.xml";
+
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    QueryMenu(menu.Get());
+    CHECK_HR(InvokeMenu(menu.Get(), MenuExport));
+    CHECK(Exists(xml), L"XML file not written");
+
+    menu = OpenMenu({ file });
+    std::vector<MenuItem> items = QueryMenu(menu.Get());
+    CHECK(items.size() == 3 && !items[1].grayed, L"import greyed with an XML file present");
+    CHECK_HR(InvokeMenu(menu.Get(), MenuDelete));
+    CHECK(ReadString(file, PKEY_Comment).empty(), L"metadata not deleted");
+
+    menu = OpenMenu({ file });
+    items = QueryMenu(menu.Get());
+    CHECK(items.size() == 3 && items[2].grayed, L"delete not greyed with no metadata");
+    CHECK_HR(InvokeMenu(menu.Get(), MenuImport));
+    CHECK(ReadString(file, PKEY_Comment) == L"Round trip", L"metadata not imported");
+}
+
+static void TestMenuExportDeleteImport()
+{
+    ExportDeleteImport(g_work + L"\\round trip \x00E9\x00E8.txt");
+}
+
+static void TestMenuLongPath()
+{
+    std::wstring file = MakeLongFolder() + L"\\menu long path file.txt";
+    if (HasShortPath(MakeLongFolder()))
+    {
+        ExportDeleteImport(file);
+        return;
+    }
+
+    // Without short names the metadata cannot be opened, but the menu must still be shown, and fail cleanly
+    wprintf(L"    (no short names on this volume, so only checking for a clean failure)\n");
+    CreateTestFile(file);
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    std::vector<MenuItem> items = QueryMenu(menu.Get());
+    CHECK(items.size() == 3, L"%zu items", items.size());
+    CHECK(FAILED(InvokeMenu(menu.Get(), MenuExport)), L"export succeeded with no metadata storage");
+}
+
+static void TestMenuHiddenXml()
+{
+    // Exporting again over an XML file that the user has hidden failed with "Error 0xd" (upstream issue #132)
+    std::wstring file = g_work + L"\\hidden xml.txt";
+    std::wstring xml = file + L".metadata.xml";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"First");
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    CHECK_HR(InvokeMenu(menu.Get(), MenuExport));
+    CHECK(SetFileAttributesW(xml.c_str(), FILE_ATTRIBUTE_HIDDEN), L"could not hide the XML file");
+
+    WriteString(file, PKEY_Comment, L"Second");
+    CHECK_HR(InvokeMenu(menu.Get(), MenuExport));
+    DWORD attributes = GetFileAttributesW(xml.c_str());
+    CHECK(attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_HIDDEN), L"XML file no longer hidden");
+
+    // The new export must have replaced the old one completely
+    WriteString(file, PKEY_Comment, L"Third");
+    CHECK_HR(InvokeMenu(menu.Get(), MenuImport));
+    CHECK(ReadString(file, PKEY_Comment) == L"Second", L"imported '%s'", ReadString(file, PKEY_Comment).c_str());
+}
+
+static void TestMenuBadXml()
+{
+    // A broken XML file must be reported, not crash, and not change the metadata
+    std::wstring file = g_work + L"\\bad xml.txt";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"Unchanged");
+    CreateTestFile(file + L".metadata.xml", "<Metadata><Storage FormatID=\"{F29F85E0-4FF9-1068-AB91-08002B27B3D9}\"><Property");
+    ComPtr<IContextMenu> menu = OpenMenu({ file });
+    CHECK(FAILED(InvokeMenu(menu.Get(), MenuImport)), L"importing a broken XML file succeeded");
+    CHECK(ReadString(file, PKEY_Comment) == L"Unchanged", L"metadata changed");
+
+    // A hand-edited UTF-8 file with a byte order mark must be read
+    CreateTestFile(file + L".metadata.xml",
+        "\xEF\xBB\xBF<Metadata><Storage FormatID=\"{F29F85E0-4FF9-1068-AB91-08002B27B3D9}\">"
+        "<Property Id=\"6\" TypeId=\"31\"><Value>Caf\xC3\xA9</Value></Property></Storage></Metadata>");
+    CHECK_HR(InvokeMenu(menu.Get(), MenuImport));
+    CHECK(ReadString(file, PKEY_Comment) == L"Caf\x00E9", L"UTF-8 file read as '%s'", ReadString(file, PKEY_Comment).c_str());
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3)
     {
-        fwprintf(stderr, L"usage: HandlerTest <FileMetaPropertyHandler.dll> <empty working folder> [--registered]\n");
+        fwprintf(stderr, L"usage: HandlerTest <FileMetaPropertyHandler.dll> <empty working folder> [--registered] [--context-menu <FileMetaContextMenuHandler.dll>]\n");
         return 100;
     }
-    bool registered = argc > 3 && wcscmp(argv[3], L"--registered") == 0;
+    bool registered = false;
+    const wchar_t* menuDll = nullptr;
+    for (int i = 3; i < argc; i++)
+    {
+        if (wcscmp(argv[i], L"--registered") == 0)
+            registered = true;
+        else if (wcscmp(argv[i], L"--context-menu") == 0 && i + 1 < argc)
+            menuDll = argv[++i];
+        else
+        {
+            fwprintf(stderr, L"unknown argument %s\n", argv[i]);
+            return 100;
+        }
+    }
     setvbuf(stdout, nullptr, _IONBF, 0);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -562,6 +918,15 @@ int wmain(int argc, wchar_t** argv)
     {
         fwprintf(stderr, L"could not load %s (%lu)\n", argv[1], GetLastError());
         return 101;
+    }
+    if (menuDll != nullptr)
+    {
+        g_menuDll = LoadLibraryW(menuDll);
+        if (!g_menuDll)
+        {
+            fwprintf(stderr, L"could not load %s (%lu)\n", menuDll, GetLastError());
+            return 101;
+        }
     }
     WCHAR full[MAX_PATH];
     GetFullPathNameW(argv[2], ARRAYSIZE(full), full, nullptr);
@@ -580,6 +945,16 @@ int wmain(int argc, wchar_t** argv)
     Run(L"Concurrent readers", TestConcurrentReaders);
     Run(L"Reader does not block writer", TestReaderHoldingFileDoesNotBlockWriter);
     Run(L"Chained handler host, in-process", TestHostInProcess);
+
+    if (g_menuDll)
+    {
+        Run(L"Context menu items", TestMenuItems);
+        Run(L"Context menu for something that is not a file", TestMenuNotFiles);
+        Run(L"Context menu export, delete and import", TestMenuExportDeleteImport);
+        Run(L"Context menu for a path longer than MAX_PATH", TestMenuLongPath);
+        Run(L"Context menu export over a hidden XML file", TestMenuHiddenXml);
+        Run(L"Context menu import of broken and UTF-8 XML", TestMenuBadXml);
+    }
 
     if (registered)
     {
