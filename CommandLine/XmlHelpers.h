@@ -29,7 +29,7 @@ public:
 private:
 	int		_err;		// error code from winerror.h
 	HRESULT _hr;		// COM error
-	WCHAR   _pszError[MAX_PATH];
+	WCHAR   _pszError[2048];	// messages can hold paths, which can be much longer than MAX_PATH
 };
 
 class CExtensionChecker
@@ -58,16 +58,18 @@ void OutputDebugStringFormat( const WCHAR* lpszFormat, ... );
 #define TRACEF	__noop
 #endif
 
-typedef HRESULT (CALLBACK* PFN_STGOPENSTGEX)(const WCHAR*, DWORD, DWORD, DWORD, void*, void*, REFIID riid, void **);
-
 HRESULT MetadataPresent(wstring targetFile);
 void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorerView = false);
-void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD& index, IPropertyStore* pStore);
+void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD count, DWORD& index, IPropertyStore* pStore);
 
 void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile);
 void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMTID fmtid, IPropertyStore* pStore);
 
 void DeleteMetadata (wstring targetFile);
+
+// The XML files that metadata is exported to and imported from. Both throw CPHException on error.
+void WriteMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc);
+void ReadMetadataXmlFile (const wstring& xmlFile, xml_document<WCHAR> *doc);
 
 
 

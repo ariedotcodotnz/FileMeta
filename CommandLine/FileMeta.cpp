@@ -4,6 +4,7 @@
 #include "XmlHelpers.h"
 #include "tclap/CmdLine.h"
 #include "resource.h"
+#include "..\Common\FileMetaSettings.h"
 #include <iostream>
 #include <algorithm>
 #include <strsafe.h>
@@ -12,6 +13,12 @@
 using namespace rapidxml;
 using namespace TCLAP;
 using namespace std;
+
+// PathFileExists, used before, fails for paths longer than MAX_PATH
+static bool FileExists(const wstring& path)
+{
+	return GetFileAttributesW(FileMetaPaths::ToExtendedPath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
 
 int wmain(int argc, WCHAR* argv[])
 {
@@ -97,7 +104,7 @@ int wmain(int argc, WCHAR* argv[])
 		{
 			wstring targetFile(*pos);
 
-			if (!PathFileExists(targetFile.c_str()))
+			if (!FileExists(targetFile))
 			{
 				wcerr << L"Cannot find file \"" << targetFile.c_str() << L"\"" << endl;
 				result = ERROR_FILE_NOT_FOUND;
@@ -133,11 +140,11 @@ int wmain(int argc, WCHAR* argv[])
 				}
 				else if (xmlDirArg.isSet())
 				{
-					// build from specified directory and target file stem
-					WCHAR buf[MAX_PATH];
-					wcscpy_s(buf, MAX_PATH, xmlDirArg.getValue().c_str());
-					PathAppend(buf, PathFindFileName(targetFile.c_str()));
-					xmlFile = buf;
+					// build from specified directory and target file name, which may together be longer than MAX_PATH
+					xmlFile = xmlDirArg.getValue();
+					if (!xmlFile.empty() && xmlFile.back() != L'\\' && xmlFile.back() != L'/')
+						xmlFile += L'\\';
+					xmlFile += PathFindFileName(targetFile.c_str());
 					xmlFile += MetadataFileSuffix;
 				}
 				else
@@ -152,34 +159,20 @@ int wmain(int argc, WCHAR* argv[])
 					xml_document<WCHAR> doc;
 					ExportMetadata(&doc, targetFile, explorerSwitch.isSet());
 
-					// writing to a string rather than directly to the stream is odd, but writing directly does not compile
-					// (trying to access a private constructor on traits - a typically arcane template issue)
-					wstring s;
-					print(std::back_inserter(s), doc, 0);
-
 					if (xmlConsoleSwitch.isSet())
 					{
+						wstring s;
+						print(std::back_inserter(s), doc, 0);
 						wcout << s << endl;
 					}
 					else
 					{
-						// Now write from the XML string to a file stream
-						// This used to be STL, but wofstream by default writes 8-bit encoded files, and changing that is complex
-						FILE *pfile;
-						errno_t err = _wfopen_s(&pfile, xmlFile.c_str(), L"w+, ccs=UTF-16LE");
-						if (0 == err)
-						{
-							fwrite(s.c_str(), sizeof(WCHAR), s.length(), pfile);
-							fclose(pfile);
-						}
-						else
-							throw CPHException(err, E_FAIL, IDS_E_FILEOPEN_1, err);
-
+						WriteMetadataXmlFile(xmlFile, &doc);
 						wcout << L"Exported metadata to " << xmlFile << endl;
 					}
 				}
 				// Must be import, so XML file needs to exist
-				else if (!PathFileExists(xmlFile.c_str()))
+				else if (!FileExists(xmlFile))
 				{
 					wcerr << L"Cannot find XML file \"" << xmlFile.c_str() << L"\"" << endl;
 					result = ERROR_FILE_NOT_FOUND;
@@ -187,79 +180,9 @@ int wmain(int argc, WCHAR* argv[])
 				}
 				else
 				{
-					// rapidxml parsing works only from a string, so read the whole file
-					FILE *pfile;
-					errno_t err = _wfopen_s(&pfile, xmlFile.c_str(), L"rb");
-					if (0 == err)
-					{
-						fseek (pfile , 0 , SEEK_END);
-						size_t lSize = ftell (pfile);  // size in bytes
-						rewind (pfile);
-
-						CHAR* buffer = new CHAR[lSize + sizeof(WCHAR)];
-						WCHAR* wbuffer;
-						size_t lwSize;
-						size_t offset = 0;
-
-						fread(buffer, sizeof(CHAR), lSize, pfile);
-						fclose(pfile);
-
-						// export files are now UTF-16 with BOM
-						if (buffer[0] == (CHAR)0xFF && buffer[1] == (CHAR)0xFE)
-						{
-							wbuffer = (WCHAR*) buffer;
-							lwSize = lSize / sizeof(WCHAR);
-							wbuffer[lwSize] = L'\0';  // ensure termination
-							offset++;  // skip BOM
-						}
-						// but also cope with ASCII files from our previous versions, or that have been hand-edited in ASCII
-						else
-						{
-							wbuffer = new WCHAR[lSize + 1];
-							lwSize = lSize;
-							size_t conv;
-							mbstowcs_s(&conv, wbuffer, lSize+1, buffer, lSize);
-							delete [] buffer;
-						}
-
-						// parse the XML
-						xml_document<WCHAR> doc;
-						WCHAR * xml = doc.allocate_string(wbuffer+offset, lwSize+1-offset);  
-
-						if (offset == 0) // ASCII file
-							delete [] wbuffer;
-						else
-							delete [] buffer;
-	
-						try
-						{
-							doc.parse<0>(xml);
-						}
-						catch(parse_error& e)
-						{
-							size_t size = strlen(e.what()) + 1;
-							WCHAR * error = new WCHAR[size];
-							size_t convertedChars = 0;
-							mbstowcs_s(&convertedChars, error, size, e.what(), _TRUNCATE);
-
-		#define MAX_ERRLENGTH 20
-							WCHAR content[MAX_ERRLENGTH + 1];
-							size = wcslen(e.where<WCHAR>());
-							if (size > MAX_ERRLENGTH)
-								size = MAX_ERRLENGTH;
-							wmemcpy(content, e.where<WCHAR>(), size);
-							content[MAX_ERRLENGTH] = L'\0';  // ensure termination
-
-							CPHException cphe = CPHException(ERROR_XML_PARSE_ERROR, E_FAIL, IDS_E_XML_PARSE_ERROR_3, error, content, xmlFile.c_str());
-							delete [] error;
-							throw cphe;
-						}
-
-						// apply it 
-						ImportMetadata(&doc, targetFile);
-					}
-					else
-						throw CPHException(err, E_FAIL, IDS_E_FILEOPEN_1, err);
+					xml_document<WCHAR> doc;
+					ReadMetadataXmlFile(xmlFile, &doc);
+					ImportMetadata(&doc, targetFile);
 
 					wcout << L"Imported metadata to " << targetFile << L" from " << xmlFile <<  endl;
 				}

@@ -29,57 +29,12 @@
 #include "Log.h"
 #include "ChainedHandler.h"
 #include "..\Common\FileMetaSettings.h"
-
-extern PFN_STGOPENSTGEX v_pfnStgOpenStorageEx;
+#include "..\Common\MetadataStorage.h"
 
 static const WCHAR* PropertyHandlerDescription = L"File Metadata Property Handler";
 
 namespace
 {
-    // Opens the metadata that FileMeta keeps in the file's NTFS property sets as a property store.
-    // Another program reading or writing the metadata holds it only for a moment, so a sharing or lock
-    // violation is retried a few times before giving up.
-    HRESULT OpenMetadataStore(const std::wstring& path, bool readWrite, IPropertyStore** ppStore)
-    {
-        *ppStore = NULL;
-        if (!v_pfnStgOpenStorageEx)
-        {
-            // StgOpenStorageEx is present on every version of Windows NT, so no version check is needed
-            v_pfnStgOpenStorageEx = (PFN_STGOPENSTGEX)GetProcAddress(GetModuleHandle(L"OLE32"), "StgOpenStorageEx");
-            if (!v_pfnStgOpenStorageEx)
-                return E_UNEXPECTED;
-        }
-
-        std::wstring storagePath = FileMetaPaths::ToStoragePath(path);
-
-        // Readers share the metadata with each other; a writer needs it to itself
-        DWORD grfMode = readWrite ? (STGM_READWRITE | STGM_SHARE_EXCLUSIVE) : (STGM_READ | STGM_SHARE_DENY_WRITE);
-
-        HRESULT hr = E_FAIL;
-        for (int attempt = 1; ; attempt++)
-        {
-            IPropertySetStorage* pPropSetStg = NULL;
-            hr = (v_pfnStgOpenStorageEx)(storagePath.c_str(), grfMode, STGFMT_FILE, 0, NULL, 0,
-                IID_IPropertySetStorage, (void**)&pPropSetStg);
-
-            if (SUCCEEDED(hr))
-            {
-                // To make IPropertyStore work for Write, it is necessary to use STGM_READWRITE, which the MS documentation says
-                // explicitly will not work.  The recommended STGM_READ fails with E_ACCESSDENIED on Write and Commit, which
-                // is what you would expect. The only bug appears to be in the documentation.
-                hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg, readWrite ? STGM_READWRITE : STGM_READ,
-                    IID_IPropertyStore, (void**)ppStore);
-                pPropSetStg->Release();
-            }
-
-            if ((hr != STG_E_SHAREVIOLATION && hr != STG_E_LOCKVIOLATION) || attempt == 5)
-                break;
-            LOG_VERBOSE(L"Metadata of '%s' is in use (0x%08X), trying again", path.c_str(), hr);
-            Sleep(20 * attempt);
-        }
-        return hr;
-    }
-
     // Copies every value from one property store to another
     HRESULT CopyValues(IPropertyStore* pFrom, IPropertyStore* pTo)
     {
@@ -353,10 +308,19 @@ HRESULT CPropertyHandler::Commit()
             return S_OK;
 
         CPreserveDateModified preserveDate(_path);
-        IPropertyStore* pFileStore = NULL;
-        HRESULT hr = OpenMetadataStore(_path, true, &pFileStore);
+        IPropertySetStorage* pStorage = NULL;
+        HRESULT hr = FileMetaStorage::OpenPropertySetStorage(_path, true, &pStorage);
         if (SUCCEEDED(hr))
         {
+            // A damaged property set would make the Commit fail, so replace it (upstream issue #93)
+            std::vector<FMTID> deleted;
+            hr = FileMetaStorage::DeleteDamagedSets(pStorage, &deleted);
+            for (const FMTID& fmtid : deleted)
+                LOG_ERROR(L"Deleted damaged property set %s of '%s'", FormatGuid(fmtid).c_str(), _path.c_str());
+
+            IPropertyStore* pFileStore = NULL;
+            if (SUCCEEDED(hr))
+                hr = FileMetaStorage::CreateStore(pStorage, true, &pFileStore);
             for (size_t i = 0; SUCCEEDED(hr) && i < _changed.size(); i++)
             {
                 PROPVARIANT value;
@@ -369,7 +333,8 @@ HRESULT CPropertyHandler::Commit()
             }
             if (SUCCEEDED(hr))
                 hr = pFileStore->Commit();
-            pFileStore->Release();
+            SafeRelease(&pFileStore);
+            pStorage->Release();
             preserveDate.Restore();
         }
         else
@@ -453,7 +418,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 
         // Read the metadata into memory and let go of the file again
         IPropertyStore* pFileStore = NULL;
-        HRESULT hrOpen = OpenMetadataStore(_path, _bReadWrite != FALSE, &pFileStore);
+        HRESULT hrOpen = FileMetaStorage::OpenStore(_path, _bReadWrite != FALSE, &pFileStore);
         if (SUCCEEDED(hrOpen))
         {
             hrOpen = CopyValues(pFileStore, pMemoryStore);

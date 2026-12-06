@@ -270,6 +270,32 @@ static void TestMissingFile()
     CHECK(FAILED(hr), L"opening a missing file for writing succeeded");
 }
 
+static void TestDamagedPropertySet()
+{
+    // Category is kept in the DocumentSummaryInformation property set, Title in SummaryInformation
+    std::wstring file = g_work + L"\\damaged.sav";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Category, L"Kept");
+    WriteString(file, PKEY_Title, L"Lost");
+
+    // Overwrite the SummaryInformation stream with junk, as in upstream issue #93
+    HANDLE h = CreateFileW((file + L":\x0005SummaryInformation").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE, L"could not open the SummaryInformation stream (%lu)", GetLastError());
+    BYTE junk[64];
+    for (int i = 0; i < 64; i++)
+        junk[i] = static_cast<BYTE>(i + 1);
+    DWORD written;
+    WriteFile(h, junk, sizeof(junk), &written, nullptr);
+    CloseHandle(h);
+
+    // The undamaged set can still be read, and the damaged one is replaced when a value is written to it
+    CHECK(ReadString(file, PKEY_Category) == L"Kept", L"could not read the undamaged property set");
+    CHECK(ReadString(file, PKEY_Title).empty(), L"read a value from the damaged property set");
+    WriteString(file, PKEY_Title, L"New title");
+    CHECK(ReadString(file, PKEY_Title) == L"New title", L"title not written");
+    CHECK(ReadString(file, PKEY_Category) == L"Kept", L"undamaged property set lost");
+}
+
 static void TestUninitialised()
 {
     ComPtr<IPropertyStore> store;
@@ -549,6 +575,7 @@ int wmain(int argc, wchar_t** argv)
     Run(L"Path longer than MAX_PATH", TestLongPath);
     Run(L"Read-only file", TestReadOnlyFile);
     Run(L"Missing file", TestMissingFile);
+    Run(L"Damaged property set", TestDamagedPropertySet);
     Run(L"Uninitialised handler", TestUninitialised);
     Run(L"Concurrent readers", TestConcurrentReaders);
     Run(L"Reader does not block writer", TestReaderHoldingFileDoesNotBlockWriter);
