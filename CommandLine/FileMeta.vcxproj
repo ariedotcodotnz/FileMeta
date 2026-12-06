@@ -80,10 +80,14 @@
     <ClInclude Include="tclap\Visitor.h" />
     <ClInclude Include="tclap\XorHandler.h" />
     <ClInclude Include="tclap\ZshCompletionOutput.h" />
+    <ClInclude Include="PropertyCommands.h" />
     <ClInclude Include="XmlHelpers.h" />
+    <ClInclude Include="..\Common\FileMetaSettings.h" />
+    <ClInclude Include="..\Common\MetadataStorage.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="FileMeta.cpp" />
+    <ClCompile Include="PropertyCommands.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>

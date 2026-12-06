@@ -114,6 +114,15 @@
     <ClInclude Include="XmlHelpers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PropertyCommands.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Common\FileMetaSettings.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Common\MetadataStorage.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="stdafx.cpp">
@@ -123,6 +132,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="XmlHelpers.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PropertyCommands.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
