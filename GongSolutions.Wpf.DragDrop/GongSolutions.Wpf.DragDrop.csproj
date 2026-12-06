@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A copy of GongSolutions.Wpf.DragDrop 0.1.4.1, built on its .NET 4 code path -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>GongSolutions.Wpf.DragDrop</RootNamespace>
+    <AssemblyName>GongSolutions.Wpf.DragDrop</AssemblyName>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Icons\*.png" />
+  </ItemGroup>
+
+</Project>
