@@ -53,7 +53,7 @@ void ConvertVarTypeToString( VARTYPE vt, WCHAR *pwszType, size_t cchType );
 // Tracing
 #if defined(_DEBUG) && defined(WIN32)
 #define TRACEF OutputDebugStringFormat
-void OutputDebugStringFormat( WCHAR* lpszFormat, ... );
+void OutputDebugStringFormat( const WCHAR* lpszFormat, ... );
 #else
 #define TRACEF	__noop
 #endif
@@ -62,10 +62,10 @@ typedef HRESULT (CALLBACK* PFN_STGOPENSTGEX)(const WCHAR*, DWORD, DWORD, DWORD, 
 
 HRESULT MetadataPresent(wstring targetFile);
 void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorerView = false);
-void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD& index, CComPtr<IPropertyStore> pStore);
+void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD& index, IPropertyStore* pStore);
 
 void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile);
-void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMTID fmtid, CComPtr<IPropertyStore> pStore);
+void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMTID fmtid, IPropertyStore* pStore);
 
 void DeleteMetadata (wstring targetFile);
 

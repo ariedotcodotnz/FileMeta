@@ -373,8 +373,8 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 
 		if (!v_pfnStgOpenStorageEx)
 		{
-			BOOL fRunningOnNT = ((GetVersion() & 0x80000000) != 0x80000000);
-			v_pfnStgOpenStorageEx = ((fRunningOnNT) ? (PFN_STGOPENSTGEX)GetProcAddress(GetModuleHandle(L"OLE32"), "StgOpenStorageEx") : NULL);
+			// StgOpenStorageEx is present on every version of Windows NT, so no version check is needed
+			v_pfnStgOpenStorageEx = (PFN_STGOPENSTGEX)GetProcAddress(GetModuleHandle(L"OLE32"), "StgOpenStorageEx");
 		}
 
 		// In case of multiple calls to Initialize

@@ -7,7 +7,6 @@
 #include <propkey.h>
 #include <Propvarutil.h>
 #include <shlobj.h>     // For IShellExtInit and IContextMenu
-#include <atlbase.h>	// For CComPtr
 #include <strsafe.h>
 #include "..\CommandLine\XmlHelpers.h"
 #include "resource.h"

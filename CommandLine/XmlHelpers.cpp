@@ -287,7 +287,7 @@ ConvertVarTypeToString( VARTYPE vt, WCHAR *pwszType, size_t cchType )
 #if defined(_DEBUG) && defined(WIN32)
 #define TRACEF OutputDebugStringFormat
 
-void OutputDebugStringFormat( WCHAR* lpszFormat, ... )
+void OutputDebugStringFormat( const WCHAR* lpszFormat, ... )
 {
 	WCHAR    lpszBuffer[MAX_PATH];
 	va_list  fmtList;
@@ -311,8 +311,8 @@ BOOL GetStgOpenStorageEx()
 {
 	if (!v_pfnStgOpenStorageEx)
 	{
-		BOOL fRunningOnNT = ((GetVersion() & 0x80000000) != 0x80000000);
-		v_pfnStgOpenStorageEx = ((fRunningOnNT) ? (PFN_STGOPENSTGEX)GetProcAddress(GetModuleHandle(L"OLE32"), "StgOpenStorageEx") : NULL);
+		// StgOpenStorageEx is present on every version of Windows NT, so no version check is needed
+		v_pfnStgOpenStorageEx = (PFN_STGOPENSTGEX)GetProcAddress(GetModuleHandle(L"OLE32"), "StgOpenStorageEx");
 	}
 
 	return (v_pfnStgOpenStorageEx != NULL);
@@ -326,17 +326,17 @@ HRESULT MetadataPresent(wstring targetFile)
 
 	if (GetStgOpenStorageEx())
 	{
-		CComPtr<IPropertySetStorage> pPropSetStg;
-		CComPtr<IPropertyStore> pStore;		
+		ComPtr<IPropertySetStorage> pPropSetStg;
+		ComPtr<IPropertyStore> pStore;		
 
 		hr = (v_pfnStgOpenStorageEx)(targetFile.c_str(), STGM_READ | STGM_SHARE_EXCLUSIVE, STGFMT_FILE, 0, NULL, 0, 
-				IID_IPropertySetStorage, (void**)&pPropSetStg);
+				IID_IPropertySetStorage, (void**)pPropSetStg.ReleaseAndGetAddressOf());
 	
 		if (SUCCEEDED(hr))
 		{
 			// We use IPropertyStore for simplicity
-			hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg, STGM_READ, IID_IPropertyStore, (void **)&pStore);
-			pPropSetStg.Release();
+			hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg.Get(), STGM_READ, IID_IPropertyStore, (void **)pStore.ReleaseAndGetAddressOf());
+			pPropSetStg.Reset();
 
 			if (SUCCEEDED(hr))
 			{
@@ -370,7 +370,7 @@ inline bool operator<(const PROPERTYKEY& a, const PROPERTYKEY& b)
 void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorerView)
 {
     HRESULT hr = E_UNEXPECTED;
-	CComPtr<IPropertyStore> pStore;
+	ComPtr<IPropertyStore> pStore;
 	PROPERTYKEY * keys = NULL;
 
 	xml_node<WCHAR> *root = doc->allocate_node(node_element, MetadataNodeName);
@@ -381,21 +381,21 @@ void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorer
 		if (explorerView)
 		{
 			// Access the property store that Explorer would see - will not always be our handler	
-			hr = SHGetPropertyStoreFromParsingName(targetFile.c_str(), NULL, GPS_READWRITE, IID_IPropertyStore, (void **)&pStore);
+			hr = SHGetPropertyStoreFromParsingName(targetFile.c_str(), NULL, GPS_READWRITE, IID_IPropertyStore, (void **)pStore.ReleaseAndGetAddressOf());
 		}
 		else
 		{
 			// Always use our own handler, which will access the alternate stream
-			CComPtr<IPropertySetStorage> pPropSetStg;
+			ComPtr<IPropertySetStorage> pPropSetStg;
 			if (GetStgOpenStorageEx())
 			{
 				hr = (v_pfnStgOpenStorageEx)(targetFile.c_str(), STGM_READ | STGM_SHARE_EXCLUSIVE, STGFMT_FILE, 0, NULL, 0,
-						IID_IPropertySetStorage, (void**)&pPropSetStg);
+						IID_IPropertySetStorage, (void**)pPropSetStg.ReleaseAndGetAddressOf());
 				if( FAILED(hr) ) 
 					throw CPHException(ERROR_OPEN_FAILED, hr, IDS_E_IPSS_1, hr);
 
-				hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg, STGM_READ, IID_IPropertyStore, (void **)&pStore);
-				pPropSetStg.Release();
+				hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg.Get(), STGM_READ, IID_IPropertyStore, (void **)pStore.ReleaseAndGetAddressOf());
+				pPropSetStg.Reset();
 			}
 		}
 
@@ -426,7 +426,7 @@ void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorer
 		while( index < cProps)
 		{
 			// Export the properties in the property set - throws exceptions on error
-			ExportPropertySetData( doc, root, keys, index, pStore );
+			ExportPropertySetData( doc, root, keys, index, pStore.Get() );
 		}
 	}
 	catch (CPHException& e)
@@ -439,7 +439,7 @@ void ExportMetadata (xml_document<WCHAR> *doc, wstring targetFile, bool explorer
 }
 
 // throws CPHException on error
-void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD& index, CComPtr<IPropertyStore> pStore)
+void ExportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *root, PROPERTYKEY* keys, DWORD& index, IPropertyStore* pStore)
 {
     HRESULT hr = E_UNEXPECTED;
 
@@ -566,8 +566,8 @@ void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile)
 
 	if (GetStgOpenStorageEx())
 	{
-		CComPtr<IPropertySetStorage> pPropSetStg;
-		CComPtr<IPropertyStore> pStore;	
+		ComPtr<IPropertySetStorage> pPropSetStg;
+		ComPtr<IPropertyStore> pStore;	
 
 		xml_node<WCHAR>* root = doc->first_node();
 		if (wcscmp(root->name(), MetadataNodeName) != 0)
@@ -578,13 +578,13 @@ void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile)
 			return;
 		 
 		hr = (v_pfnStgOpenStorageEx)(targetFile.c_str(), STGM_READWRITE | STGM_SHARE_EXCLUSIVE, STGFMT_FILE, 0, NULL, 0, 
-				IID_IPropertySetStorage, (void**)&pPropSetStg);
+				IID_IPropertySetStorage, (void**)pPropSetStg.ReleaseAndGetAddressOf());
 		if( FAILED(hr) ) 
 			throw CPHException(ERROR_OPEN_FAILED, hr, IDS_E_IPSS_1, hr);
 
 		// We use IPropertyStore for writing for simplicity
-		hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg, STGM_READWRITE, IID_IPropertyStore, (void **)&pStore);
-		pPropSetStg.Release();
+		hr = PSCreatePropertyStoreFromPropertySetStorage(pPropSetStg.Get(), STGM_READWRITE, IID_IPropertyStore, (void **)pStore.ReleaseAndGetAddressOf());
+		pPropSetStg.Reset();
 		if( FAILED(hr) ) 
 			throw CPHException(ERROR_OPEN_FAILED, hr, IDS_E_PSCREATE_1, hr);
 
@@ -604,7 +604,7 @@ void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile)
 			if (FAILED(hr))
 				throw CPHException(ERROR_XML_PARSE_ERROR, E_UNEXPECTED, IDS_E_BADFORMATID_1, id->value());
 
-			ImportPropertySetData(doc, stor, fmtid, pStore);
+			ImportPropertySetData(doc, stor, fmtid, pStore.Get());
 
 			stor = stor->next_sibling();
 		}
@@ -615,7 +615,7 @@ void ImportMetadata (xml_document<WCHAR> *doc, wstring targetFile)
 
 
 // throws CPHException on error
-void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMTID fmtid, CComPtr<IPropertyStore> pStore)
+void ImportPropertySetData (xml_document<WCHAR> *doc, xml_node<WCHAR> *stor, FMTID fmtid, IPropertyStore* pStore)
 {
  	// iterate over the properties
 	xml_node<WCHAR>* prop = stor->first_node();
@@ -714,16 +714,16 @@ void DeleteMetadata (wstring targetFile)
 
 	if (GetStgOpenStorageEx())
 	{
-		CComPtr<IPropertySetStorage> pPropSetStg;
-		CComPtr<IEnumSTATPROPSETSTG> penum;
+		ComPtr<IPropertySetStorage> pPropSetStg;
+		ComPtr<IEnumSTATPROPSETSTG> penum;
 		STATPROPSETSTG statpropsetstg;
 
 		hr = (v_pfnStgOpenStorageEx)(targetFile.c_str(), STGM_READWRITE | STGM_SHARE_EXCLUSIVE, STGFMT_FILE, 0, NULL, 0, 
-				IID_IPropertySetStorage, (void**)&pPropSetStg);
+				IID_IPropertySetStorage, (void**)pPropSetStg.ReleaseAndGetAddressOf());
 		if( FAILED(hr) ) 
 			throw CPHException(ERROR_OPEN_FAILED, hr, IDS_E_IPSS_1, hr);
 
-		hr = pPropSetStg->Enum( &penum );
+		hr = pPropSetStg->Enum( penum.ReleaseAndGetAddressOf() );
 		if( FAILED(hr) ) 
 			throw CPHException(ERROR_OPEN_FAILED, hr, IDS_E_IPSS_ENUM_1, hr);
 

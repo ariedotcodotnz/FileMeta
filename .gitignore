@@ -71,3 +71,16 @@
 /TestPropCollide/.vs
 /TestPropCollide/bin/Debug
 /TestPropCollide/obj
+
+# Build output of the Visual Studio 2022/2026 projects, wherever it lands
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+Win32/
+*.user
+*.aps
+.vs/
+*.binlog
+/artifacts/
