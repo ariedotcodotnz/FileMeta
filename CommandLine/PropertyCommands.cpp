@@ -445,6 +445,304 @@ namespace
     }
 }
 
+// Folders (upstream issues #35, #67, #87 and #106)
+//
+// Windows reads some properties of a folder, such as Tags, Title, Authors and Rating, from its desktop.ini file,
+// where each is kept in a section named after its property set, as Prop<id>=<type>,<value>; for Tags:
+//
+//   [{F29F85E0-4FF9-1068-AB91-08002B27B3D9}]
+//   Prop5=31,red;green
+//
+// Explorer shows them in the folder's columns, and Windows Search finds folders by them. Windows cannot write
+// them itself (a folder has no writable property store), so FileMeta edits desktop.ini.
+namespace
+{
+    wstring FolderIniPath(const wstring& folder)
+    {
+        wstring path = FileMetaPaths::ToFullPath(folder);
+        if (!path.empty() && path.back() != L'\\')
+            path += L'\\';
+        return path + L"desktop.ini";
+    }
+
+    // WritePrivateProfileString writes Unicode only to a file that is already Unicode, so desktop.ini is created as
+    // UTF-16, or converted to it from the ANSI code page if it holds anything else
+    HRESULT EnsureUnicodeIni(const wstring& ini)
+    {
+        static const BYTE Bom[] = { 0xFF, 0xFE };
+        HANDLE h = CreateFileW(ini.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+            FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            return HRESULT_FROM_WIN32(GetLastError());
+
+        HRESULT hr = S_OK;
+        LARGE_INTEGER size = {};
+        GetFileSizeEx(h, &size);
+        DWORD done = 0;
+        if (size.QuadPart == 0)
+        {
+            if (!WriteFile(h, Bom, sizeof(Bom), &done, nullptr))
+                hr = HRESULT_FROM_WIN32(GetLastError());
+        }
+        else if (size.QuadPart > 1024 * 1024)
+            hr = HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+        else
+        {
+            string bytes(static_cast<size_t>(size.QuadPart), '\0');
+            if (!ReadFile(h, &bytes[0], static_cast<DWORD>(bytes.size()), &done, nullptr))
+                hr = HRESULT_FROM_WIN32(GetLastError());
+            else if (!(done >= 2 && static_cast<BYTE>(bytes[0]) == 0xFF && static_cast<BYTE>(bytes[1]) == 0xFE))
+            {
+                // Windows reads a desktop.ini without a byte order mark in the ANSI code page, so that is what it
+                // is converted from, unless it starts with the UTF-8 one
+                UINT codePage = CP_ACP;
+                const char* from = bytes.data();
+                int cbFrom = static_cast<int>(done);
+                if (done >= 3 && bytes.compare(0, 3, "\xEF\xBB\xBF") == 0)
+                {
+                    codePage = CP_UTF8;
+                    from += 3;
+                    cbFrom -= 3;
+                }
+                int cch = MultiByteToWideChar(codePage, 0, from, cbFrom, nullptr, 0);
+                wstring text(cch, L'\0');
+                if (cch > 0)
+                    MultiByteToWideChar(codePage, 0, from, cbFrom, &text[0], cch);
+                LARGE_INTEGER start = {};
+                DWORD cb = static_cast<DWORD>(text.size() * sizeof(WCHAR));
+                if (!SetFilePointerEx(h, start, nullptr, FILE_BEGIN) ||
+                    !WriteFile(h, Bom, sizeof(Bom), &done, nullptr) ||
+                    !WriteFile(h, text.data(), cb, &done, nullptr) ||
+                    !SetEndOfFile(h))
+                    hr = HRESULT_FROM_WIN32(GetLastError());
+            }
+        }
+        CloseHandle(h);
+        return hr;
+    }
+
+    // Whether desktop.ini holds nothing but white space, as when FileMeta made it and has removed all it wrote
+    bool IsIniEmpty(const wstring& ini)
+    {
+        HANDLE h = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            return false;
+        WCHAR buffer[64];
+        DWORD done = 0;
+        LARGE_INTEGER size = {};
+        bool empty = GetFileSizeEx(h, &size) && size.QuadPart <= static_cast<LONGLONG>(sizeof(buffer)) &&
+            ReadFile(h, buffer, sizeof(buffer), &done, nullptr);
+        CloseHandle(h);
+        if (!empty)
+            return false;
+        // Only a Unicode desktop.ini, which FileMeta writes, is considered, so the byte order mark is skipped
+        DWORD count = done / sizeof(WCHAR);
+        if (count == 0 || buffer[0] != 0xFEFF)
+            return false;
+        return all_of(buffer + 1, buffer + count, [](wchar_t c) { return iswspace(c) != 0; });
+    }
+
+    bool IsIntegerType(VARTYPE vt)
+    {
+        switch (vt)
+        {
+        case VT_I1: case VT_UI1: case VT_I2: case VT_UI2: case VT_I4: case VT_UI4:
+        case VT_I8: case VT_UI8: case VT_INT: case VT_UINT:
+            return true;
+        }
+        return false;
+    }
+
+    void IniEntry(const Property& prop, WCHAR (&section)[64], wstring& key)
+    {
+        StringFromGUID2(prop.key.fmtid, section, ARRAYSIZE(section));
+        key = L"Prop" + to_wstring(prop.key.pid);
+    }
+
+    // The values that desktop.ini holds for the properties to be changed, as text, which is what ApplyEdit works
+    // from. They are read from desktop.ini rather than through Windows, because Windows reads a folder's
+    // properties only once in each process, and would not see the changes that FileMeta makes.
+    HRESULT ReadIniValues(const wstring& ini, const vector<Property>& props, IPropertyStore* store)
+    {
+        for (const Property& prop : props)
+        {
+            WCHAR section[64];
+            wstring key;
+            IniEntry(prop, section, key);
+            vector<WCHAR> buffer(1024);
+            DWORD cch;
+            while ((cch = GetPrivateProfileStringW(section, key.c_str(), L"", buffer.data(), static_cast<DWORD>(buffer.size()),
+                ini.c_str())) == buffer.size() - 1 && buffer.size() < 1024 * 1024)
+                buffer.resize(buffer.size() * 4);
+            wstring text(buffer.data(), cch);
+
+            // Leave out the type, before the comma
+            size_t comma = text.find(L',');
+            if (comma != wstring::npos && comma > 0 && all_of(text.begin(), text.begin() + comma, [](wchar_t c) { return iswdigit(c) != 0; }))
+                text.erase(0, comma + 1);
+
+            vector<wstring> values = prop.multiValued ? SplitValues(text) : vector<wstring>{ Trim(text) };
+            if (values.empty() || values[0].empty())
+                continue;
+            vector<PCWSTR> pointers;
+            for (const wstring& value : values)
+                pointers.push_back(value.c_str());
+            PROPVARIANT value;
+            HRESULT hr = prop.multiValued ? InitPropVariantFromStringVector(pointers.data(), static_cast<ULONG>(pointers.size()), &value)
+                                          : InitPropVariantFromString(pointers[0], &value);
+            if (SUCCEEDED(hr))
+            {
+                hr = store->SetValue(prop.key, value);
+                PropVariantClear(&value);
+            }
+            if (FAILED(hr))
+                return hr;
+        }
+        return S_OK;
+    }
+
+    // The type and value as desktop.ini holds them. Values of a property that holds several are separated by
+    // semicolons, and Windows splits them again when it reads them.
+    HRESULT IniValue(REFPROPVARIANT value, wstring& text)
+    {
+        wstring joined;
+        if (value.vt & VT_VECTOR)
+        {
+            PWSTR* elements = nullptr;
+            ULONG count = 0;
+            HRESULT hr = PropVariantToStringVectorAlloc(value, &elements, &count);
+            if (FAILED(hr))
+                return hr;
+            for (ULONG i = 0; i < count; i++)
+            {
+                if (i > 0)
+                    joined += L';';
+                joined += elements[i];
+                CoTaskMemFree(elements[i]);
+            }
+            CoTaskMemFree(elements);
+        }
+        else
+        {
+            PWSTR single = nullptr;
+            HRESULT hr = PropVariantToStringAlloc(value, &single);
+            if (FAILED(hr))
+                return hr;
+            joined = single;
+            CoTaskMemFree(single);
+        }
+
+        VARTYPE vt = IsIntegerType(value.vt) ? value.vt : VT_LPWSTR;
+        text = to_wstring(vt) + L"," + joined;
+        return S_OK;
+    }
+
+    HRESULT EditFolder(const wstring& target, const vector<Property>& props, const vector<PropertyEdit>& edits, int& result)
+    {
+        wstring ini = FolderIniPath(target);
+        bool existed = GetFileAttributesW(ini.c_str()) != INVALID_FILE_ATTRIBUTES;
+        HRESULT hr = EnsureUnicodeIni(ini);
+        if (FAILED(hr))
+        {
+            ReportError(target, L"cannot write desktop.ini", hr, result);
+            return hr;
+        }
+
+        // The values as they are, and then as each edit leaves them, so that a later edit of the same property,
+        // as in -r=Tags=old -a=Tags=new, starts from the one before
+        ComPtr<IPropertyStore> current;
+        hr = PSCreateMemoryPropertyStore(IID_PPV_ARGS(&current));
+        if (SUCCEEDED(hr))
+            hr = ReadIniValues(ini, props, current.Get());
+        if (FAILED(hr))
+        {
+            ReportError(target, L"cannot read desktop.ini", hr, result);
+            return hr;
+        }
+
+        for (size_t i = 0; i < edits.size(); i++)
+        {
+            const Property& prop = props[i];
+            PROPVARIANT value;
+            hr = ApplyEdit(current.Get(), prop, edits[i], &value);
+            if (FAILED(hr))
+            {
+                ReportError(target, L"\"" + edits[i].value + L"\" is not a valid value for " + prop.name, hr, result);
+                result = ERROR_INVALID_PARAMETER;
+                return hr;
+            }
+
+            WCHAR section[64];
+            wstring key, text;
+            IniEntry(prop, section, key);
+            bool remove = value.vt == VT_EMPTY;
+            if (!remove)
+                hr = IniValue(value, text);
+            if (SUCCEEDED(hr))
+                hr = current->SetValue(prop.key, value);
+            PropVariantClear(&value);
+            if (FAILED(hr))
+            {
+                ReportError(target, L"cannot store " + prop.name + L" in desktop.ini", hr, result);
+                return hr;
+            }
+
+            // A value that is no longer there is removed from desktop.ini, and its section when it is empty
+            if (!WritePrivateProfileStringW(section, key.c_str(), remove ? nullptr : text.c_str(), ini.c_str()))
+            {
+                hr = HRESULT_FROM_WIN32(GetLastError());
+                ReportError(target, L"cannot write desktop.ini", hr, result);
+                return hr;
+            }
+            WCHAR probe[4];
+            if (remove && GetPrivateProfileSectionW(section, probe, ARRAYSIZE(probe), ini.c_str()) == 0)
+                WritePrivateProfileStringW(section, nullptr, nullptr, ini.c_str());
+        }
+
+        // desktop.ini must be hidden and a system file, and Windows reads it only from a folder that is read-only
+        // or a system folder, which is what PathMakeSystemFolder makes it. When the last property has been
+        // removed and nothing else is left in it, both are undone.
+        wstring folder = FileMetaPaths::ToFullPath(target);
+        if (IsIniEmpty(ini))
+        {
+            SetFileAttributesW(ini.c_str(), FILE_ATTRIBUTE_NORMAL);
+            DeleteFileW(ini.c_str());
+            if (existed)
+                PathUnmakeSystemFolderW(folder.c_str());
+        }
+        else
+        {
+            SetFileAttributesW(ini.c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+            PathMakeSystemFolderW(folder.c_str());
+        }
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, folder.c_str(), nullptr);
+
+        // Windows reads only some properties from desktop.ini, Tags, Title, Authors and Rating among them but not
+        // Comment or Subject, so say if one that has been given a value does not show
+        ComPtr<IPropertyStore> shown;
+        if (SUCCEEDED(OpenStore(target, false, shown)))
+        {
+            for (size_t i = 0; i < props.size(); i++)
+            {
+                const Property& prop = props[i];
+                bool repeated = any_of(props.begin(), props.begin() + i, [&](const Property& p) { return IsEqualPropertyKey(p.key, prop.key); });
+                PROPVARIANT wanted, value;
+                PropVariantInit(&wanted);
+                PropVariantInit(&value);
+                if (!repeated && SUCCEEDED(current->GetValue(prop.key, &wanted)) && wanted.vt != VT_EMPTY &&
+                    SUCCEEDED(shown->GetValue(prop.key, &value)))
+                {
+                    if (value.vt == VT_EMPTY)
+                        wcerr << target << L": " << prop.name << L" has been written to desktop.ini, but Windows does not show it for folders" << endl;
+                    PropVariantClear(&value);
+                }
+                PropVariantClear(&wanted);
+            }
+        }
+        return S_OK;
+    }
+}
+
 bool ParsePropertyEdit(PropertyEditKind kind, const wstring& text, PropertyEdit& edit)
 {
     edit.kind = kind;
@@ -563,13 +861,8 @@ int EditProperties(const vector<wstring>& targets, const vector<PropertyEdit>& e
     int result = 0;
     for (const wstring& target : targets)
     {
-        if (IsFolder(target))
-        {
-            wcerr << target << L": the properties of folders cannot be changed" << endl;
-            result = ERROR_NOT_SUPPORTED;
-            continue;
-        }
-        if (SUCCEEDED(EditFile(target, props, edits, result)))
+        HRESULT hr = IsFolder(target) ? EditFolder(target, props, edits, result) : EditFile(target, props, edits, result);
+        if (SUCCEEDED(hr))
             wcout << L"Updated " << target << endl;
     }
     return result;

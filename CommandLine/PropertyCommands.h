@@ -2,7 +2,8 @@
 //
 // Reading and changing single properties from the command line (upstream issues #89, #99 and #111), through the
 // Windows property system, so that they work for any file type that has a property handler: FileMeta's, where it
-// has been added for the file type, or Windows' own, for example for JPEG or MP3 files.
+// has been added for the file type, or Windows' own, for example for JPEG or MP3 files. The properties of a folder
+// are changed in its desktop.ini file, from which Windows reads them (upstream issues #35, #67, #87 and #106).
 
 #pragma once
 
