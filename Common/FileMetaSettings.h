@@ -47,3 +47,92 @@ namespace FileMetaSettings
         return defaultValue;
     }
 }
+
+namespace FileMetaPaths
+{
+    inline bool IsExtended(const std::wstring& path)
+    {
+        return path.compare(0, 4, L"\\\\?\\") == 0 || path.compare(0, 4, L"\\\\.\\") == 0;
+    }
+
+    // Makes the path absolute and tidies it up, as Windows does for any path not in the \\?\ form
+    inline std::wstring ToFullPath(const std::wstring& path)
+    {
+        if (IsExtended(path))
+            return path;
+        DWORD cch = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+        if (cch > 0)
+        {
+            std::wstring buffer(cch, L'\0');
+            DWORD written = GetFullPathNameW(path.c_str(), cch, &buffer[0], nullptr);
+            if (written > 0 && written < cch)
+            {
+                buffer.resize(written);
+                return buffer;
+            }
+        }
+        return path;
+    }
+
+    // Returns the path in the \\?\ form if it needs it, so that file system APIs accept it even when it is
+    // longer than MAX_PATH. Some APIs add to the path, such as a stream name, so the form is used early.
+    inline std::wstring ToExtendedPath(const std::wstring& path)
+    {
+        std::wstring full = ToFullPath(path);
+        if (IsExtended(full) || full.size() < 200)
+            return full;
+        if (full.compare(0, 2, L"\\\\") == 0)
+            return L"\\\\?\\UNC\\" + full.substr(2);
+        return L"\\\\?\\" + full;
+    }
+
+    // Undoes ToExtendedPath
+    inline std::wstring FromExtendedPath(const std::wstring& path)
+    {
+        if (path.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+            return L"\\\\" + path.substr(8);
+        if (IsExtended(path))
+            return path.substr(4);
+        return path;
+    }
+
+    // Returns a path that StgOpenStorageEx can open. It accepts neither the \\?\ form nor a path of MAX_PATH
+    // characters or more, so a long path is replaced by its short (8.3) form when the volume has short names.
+    // If it cannot be made short enough, the long path is returned and opening it fails cleanly.
+    inline std::wstring ToStoragePath(const std::wstring& path)
+    {
+        std::wstring full = FromExtendedPath(ToFullPath(path));
+        if (full.size() < MAX_PATH)
+            return full;
+
+        std::wstring extended = ToExtendedPath(full);
+        DWORD cch = GetShortPathNameW(extended.c_str(), nullptr, 0);
+        if (cch > 0)
+        {
+            std::wstring buffer(cch, L'\0');
+            DWORD written = GetShortPathNameW(extended.c_str(), &buffer[0], cch);
+            if (written > 0 && written < cch)
+            {
+                buffer.resize(written);
+                std::wstring shortPath = FromExtendedPath(buffer);
+                if (shortPath.size() < MAX_PATH)
+                    return shortPath;
+            }
+        }
+        return full;
+    }
+
+    // The extension of the last component of the path, including the dot, or an empty string if it has none
+    inline std::wstring GetExtension(const std::wstring& path)
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        size_t dot = path.find_last_of(L'.');
+        if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash))
+            return std::wstring();
+        // Like PathFindExtension, treat a last component such as "Version 1.5 draft" as having no extension
+        std::wstring ext = path.substr(dot);
+        if (ext.find(L' ') != std::wstring::npos)
+            return std::wstring();
+        return ext;
+    }
+}

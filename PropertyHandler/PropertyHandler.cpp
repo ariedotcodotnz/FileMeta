@@ -7,6 +7,8 @@
 #include "dll.h"
 #include "RegisterExtension.h"
 #include "Log.h"
+#include "..\Common\FileMetaSettings.h"
+#include <string>
 
 
 extern PFN_STGOPENSTGEX v_pfnStgOpenStorageEx;
@@ -72,7 +74,7 @@ private:
 
     long _cRef;
 
-	WCHAR					_pszFilePath[MAX_PATH];
+	std::wstring			_path;			// As given to Initialize, which can be longer than MAX_PATH
 	BOOL		            _bReadWrite;     // Whether storage set currently open read write
 	IPropertyStore *		_pStore;		// Wrapper over set of storages.
     IPropertyStore *		_pChainedPropStore;	// Chained properties store
@@ -206,7 +208,7 @@ HRESULT CPropertyHandler::SetValue(REFPROPERTYKEY key, REFPROPVARIANT propVar)
 		if (SUCCEEDED(hr))
 			hr = _pStore->SetValue(key, propVar);
 		if (FAILED(hr))
-			LOG_ERROR(L"SetValue of %s for '%s' failed with 0x%08X", PropName(key).c_str(), _pszFilePath, hr);
+			LOG_ERROR(L"SetValue of %s for '%s' failed with 0x%08X", PropName(key).c_str(), _path.c_str(), hr);
 		return hr;
 	}
 	catch (...)
@@ -226,7 +228,7 @@ HRESULT CPropertyHandler::Commit()
 		if (SUCCEEDED(hr))
 			hr = _pStore->Commit();
 		if (FAILED(hr))
-			LOG_ERROR(L"Commit for '%s' failed with 0x%08X", _pszFilePath, hr);
+			LOG_ERROR(L"Commit for '%s' failed with 0x%08X", _path.c_str(), hr);
 		else
 			LOG_VERBOSE(L"Commit returned 0x%08X", hr);
 		return hr;
@@ -271,7 +273,14 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 		HRESULT hr = S_OK;
 		LOG_VERBOSE(L"Initialize for '%s' mode=0x%X", pszFilePath, grfMode);
 
-		wcscpy_s(_pszFilePath, MAX_PATH, pszFilePath);
+		if (pszFilePath == NULL)
+			return E_INVALIDARG;
+
+		// FileMeta 1.6 copied the path into a MAX_PATH buffer, which brought Explorer down
+		// when long paths were enabled and a file's path was longer than that
+		_path = pszFilePath;
+		std::wstring openPath = FileMetaPaths::ToExtendedPath(_path);
+		std::wstring storagePath = FileMetaPaths::ToStoragePath(_path);
 
 		if (!v_pfnStgOpenStorageEx)
 		{
@@ -296,7 +305,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 			}
 
 			LOG_VERBOSE(L"Opening property store %s", bReadWrite ? L"Read/Write" : L"Read only");
-			hr = (v_pfnStgOpenStorageEx)(_pszFilePath, grfModeStorage, STGFMT_FILE, 0, NULL, 0,
+			hr = (v_pfnStgOpenStorageEx)(storagePath.c_str(), grfModeStorage, STGFMT_FILE, 0, NULL, 0,
 				IID_IPropertySetStorage, (void**)&pPropSetStg);
 
 			if (SUCCEEDED(hr))
@@ -308,7 +317,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 			SafeRelease(&pPropSetStg);
 
 			if (FAILED(hr))
-				LOG_ERROR(L"Opening the metadata of '%s' failed with 0x%08X", _pszFilePath, hr);
+				LOG_ERROR(L"Opening the metadata of '%s' failed with 0x%08X", _path.c_str(), hr);
 			if (SUCCEEDED(hr))
 				_bReadWrite = bReadWrite;
 			else
@@ -319,14 +328,13 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 
 		// Check if a chained property handler is configured, and if there is one, load and initialize it too.
 		// This is simplified by the fact that we only ever open a chained property handler read-only
-		PCWSTR pszExt = PathFindExtension(_pszFilePath);
-		if (SUCCEEDED(hr) && *pszExt)
+		std::wstring ext = FileMetaPaths::GetExtension(_path);
+		if (SUCCEEDED(hr) && !ext.empty())
 		{
 			// Chained property handlers are configured in a Chained property value added to the standard property system key
 			HKEY propertyHandlerKey;
-			WCHAR szKeyName[MAX_PATH] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PropertySystem\\PropertyHandlers\\";
-			wcscat_s(szKeyName, MAX_PATH, pszExt);
-			if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, szKeyName, 0, KEY_QUERY_VALUE, &propertyHandlerKey) == ERROR_SUCCESS)
+			std::wstring keyName = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PropertySystem\\PropertyHandlers\\" + ext;
+			if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, keyName.c_str(), 0, KEY_QUERY_VALUE, &propertyHandlerKey) == ERROR_SUCCESS)
 			{
 				WCHAR szBuf[64];
 				DWORD nBufLen = sizeof(szBuf);
@@ -345,7 +353,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 							hr2 = _pChainedPropStore->QueryInterface(IID_IInitializeWithFile, (void **)&pChainedPropInit);
 							if (SUCCEEDED(hr2))
 							{
-								hr2 = pChainedPropInit->Initialize(_pszFilePath, STGM_READ);
+								hr2 = pChainedPropInit->Initialize(_path.c_str(), STGM_READ);
 								pChainedPropInit->Release();
 							}
 							else
@@ -355,7 +363,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 								if (SUCCEEDED(hr2))
 								{
 									IStream *pStream;
-									hr2 = SHCreateStreamOnFileEx(_pszFilePath, STGM_READ, 0, FALSE, NULL, &pStream);
+									hr2 = SHCreateStreamOnFileEx(openPath.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, NULL, &pStream);
 									if (SUCCEEDED(hr2))
 									{
 										hr2 = pChainedPropInitWithStream->Initialize(pStream, STGM_READ);
@@ -371,7 +379,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 							}
 						}
 						if (FAILED(hr2))
-							LOG_ERROR(L"Initializing chained property handler %s for '%s' failed with 0x%08X", FormatGuid(clsid).c_str(), _pszFilePath, hr2);
+							LOG_ERROR(L"Initializing chained property handler %s for '%s' failed with 0x%08X", FormatGuid(clsid).c_str(), _path.c_str(), hr2);
 					}
 				}
 
