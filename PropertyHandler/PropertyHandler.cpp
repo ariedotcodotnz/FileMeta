@@ -6,109 +6,8 @@
 #include <propvarutil.h>
 #include "dll.h"
 #include "RegisterExtension.h"
+#include "Log.h"
 
-#pragma region Logging support functions
-#define LOGGING = 1
-#ifdef LOGGING
-
-#include <strsafe.h>
-#include <iostream>
-#include <string>
-#include <fstream>
-#include <cstdarg>
-#include <vector>
-#include <ctime>
-
-std::wstring FormatGuid(GUID guid)
-{
-	WCHAR buffer[250];
-	swprintf_s(buffer, 250, L"{%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX}",
-		guid.Data1, guid.Data2, guid.Data3,
-		guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3],
-		guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
-	std::wstring result(buffer);
-	return result;
-}
-
-std::wstring FormatVariant(REFPROPVARIANT propvar)
-{
-	WCHAR szBuffer[128];
-
-	HRESULT hr = PropVariantToString(propvar, szBuffer, ARRAYSIZE(szBuffer));
-
-	if (SUCCEEDED(hr) || hr == STRSAFE_E_INSUFFICIENT_BUFFER)
-		return std::wstring(szBuffer);
-	else
-		return std::wstring(L"???");
-}
-
-std::wstring getCurrentDateTime(std::wstring s)
-{
-	time_t now = std::time(0);
-	struct tm  tstruct;
-	WCHAR  buf[80];
-	localtime_s(&tstruct, &now);
-	if (s == L"now")
-		wcsftime(buf, sizeof(buf), L"%Y-%m-%d %X", &tstruct);
-	else if (s == L"date")
-		wcsftime(buf, sizeof(buf), L"%Y-%m-%d", &tstruct);
-	return std::wstring(buf);
-}
-
-BOOL DirectoryExists(std::wstring dirName) {
-	DWORD attribs = ::GetFileAttributes(dirName.c_str());
-	if (attribs == INVALID_FILE_ATTRIBUTES) {
-		return false;
-	}
-	return (attribs & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-std::wstring PropName(REFPROPERTYKEY key)
-{
-	IPropertyDescription *pPropDesc;
-	std::wstring result(L"Unknown");
-	HRESULT hr = PSGetPropertyDescription(key, IID_IPropertyDescription, (void**)&pPropDesc);
-	if (SUCCEEDED(hr))
-	{
-		LPWSTR pszName;
-		hr = pPropDesc->GetCanonicalName(&pszName);
-		if (SUCCEEDED(hr))
-		{
-			result = std::wstring(pszName);
-			CoTaskMemFree(pszName);
-		}
-		SafeRelease(&pPropDesc);
-	}
-	return result;
-}
-
-void WriteLog(const WCHAR* fmt, ...)
-{
-	// Format the message
-	WCHAR buffer[512];
-	va_list vl;
-	va_start(vl, fmt);
-	_vsnwprintf_s(buffer, ARRAYSIZE(buffer), _TRUNCATE, fmt, vl);
-	va_end(vl);
-
-	// Write the message to the log
-	std::wstring path = L"c:\\FilemetaLogs";
-	if (!DirectoryExists(path) &&
-		!CreateDirectory(path.c_str(), NULL))
-		return; // Maybe throw an exception?
-	std::wstring filePath = path + L"\\log_" + getCurrentDateTime(L"date") + L".log";
-	std::wofstream ofs(filePath.c_str(), std::ios_base::out | std::ios_base::app);
-	std::wstring now = getCurrentDateTime(L"now");
-	ofs << now << L"  " << buffer << L'\n';
-	ofs.flush();
-	ofs.close();
-}
-#else
-#define WriteLog(...) ((void)0)
-#endif // Logging
-
-
-#pragma endregion // logging functions 
 
 extern PFN_STGOPENSTGEX v_pfnStgOpenStorageEx;
 
@@ -144,7 +43,7 @@ public:
         long cRef = InterlockedDecrement(&_cRef);
         if (cRef == 0)
         {
-			WriteLog(L"Final release received for instance");
+			LOG_VERBOSE(L"Final release received for instance");
             delete this;
         }
         return cRef;
@@ -197,7 +96,8 @@ HRESULT CPropertyHandler::GetCount(DWORD *pcProps)
 {
 	try
 	{
-		WriteLog(L"GetCount called");
+		LOG_VERBOSE(L"GetCount called");
+		*pcProps = 0;
 		HRESULT hr = OpenStore(FALSE);
 		if (SUCCEEDED(hr))
 		{
@@ -211,14 +111,14 @@ HRESULT CPropertyHandler::GetCount(DWORD *pcProps)
 		}
 		else
 			*pcProps = 0;
-		WriteLog(L"GetCount returned 0x%08X with value %u", hr, *pcProps);
+		LOG_VERBOSE(L"GetCount returned 0x%08X with value %u", hr, *pcProps);
 		return hr;
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in GetCount");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in GetCount");
+		*pcProps = 0;
+		return E_UNEXPECTED;
 	}
 }
 
@@ -226,8 +126,8 @@ HRESULT CPropertyHandler::GetAt(DWORD iProp, PROPERTYKEY *pkey)
 {
 	try
 	{
-		WriteLog(L"GetAt called for index %d", iProp);
-		//int * p = 0; *p = 1; // generate test access violation
+		LOG_VERBOSE(L"GetAt called for index %u", iProp);
+		*pkey = PKEY_Null;
 		HRESULT hr = OpenStore(FALSE);
 		// We take chained properties first because their number remains constant,
 		// whereas the number of File Meta properties varies as they are set,
@@ -243,15 +143,14 @@ HRESULT CPropertyHandler::GetAt(DWORD iProp, PROPERTYKEY *pkey)
 		else
 			*pkey = PKEY_Null;
 
-		WriteLog(L"GetAt returned 0x%08X with value %s = %s %d", hr, PropName(*pkey).c_str(),
-			FormatGuid(pkey->fmtid).c_str(), pkey->pid);
+		LOG_VERBOSE(L"GetAt returned 0x%08X with key %s", hr, PropName(*pkey).c_str());
 		return hr;
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in GetAt");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in GetAt");
+		*pkey = PKEY_Null;
+		return E_UNEXPECTED;
 	}
 }
 
@@ -259,7 +158,8 @@ HRESULT CPropertyHandler::GetValue(REFPROPERTYKEY key, PROPVARIANT *pPropVar)
 {
 	try
 	{
-		WriteLog(L"GetValue called for %s = %s %d pVar = 0x%X", PropName(key).c_str(), FormatGuid(key.fmtid).c_str(), key.pid, pPropVar);
+		LOG_VERBOSE(L"GetValue called for %s", PropName(key).c_str());
+		PropVariantInit(pPropVar);
 		HRESULT hr = OpenStore(FALSE);
 		
 		if (SUCCEEDED(hr))
@@ -276,7 +176,7 @@ HRESULT CPropertyHandler::GetValue(REFPROPERTYKEY key, PROPVARIANT *pPropVar)
 						hr = InitPropVariantFromString(L"FileMetadata", pPropVar);
 					else if (_pChainedPropStore != NULL)
 					{
-						WriteLog(L"Supplying value from the chained property store");
+						LOG_VERBOSE(L"Supplying value from the chained property store");
 						hr = _pChainedPropStore->GetValue(key, pPropVar);
 					}
 				}
@@ -285,14 +185,14 @@ HRESULT CPropertyHandler::GetValue(REFPROPERTYKEY key, PROPVARIANT *pPropVar)
 		else
 			PropVariantClear(pPropVar);
 
-		WriteLog(L"GetValue returned 0x%08X with value '%s' pVar = 0x%X", hr, FormatVariant(*pPropVar).c_str(), pPropVar);
+		LOG_VERBOSE(L"GetValue returned 0x%08X with value '%s'", hr, FormatVariant(*pPropVar).c_str());
 		return hr;
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in GetValue");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in GetValue");
+		PropVariantClear(pPropVar);
+		return E_UNEXPECTED;
 	}
 }
 
@@ -301,19 +201,18 @@ HRESULT CPropertyHandler::SetValue(REFPROPERTYKEY key, REFPROPVARIANT propVar)
 {
 	try
 	{
-		WriteLog(L"SetValue called with value '%s' for %s = %s %d", FormatVariant(propVar).c_str(),
-			PropName(key).c_str(), FormatGuid(key.fmtid).c_str(), key.pid);
+		LOG_VERBOSE(L"SetValue called with value '%s' for %s", FormatVariant(propVar).c_str(), PropName(key).c_str());
 		HRESULT hr = OpenStore(TRUE);
 		if (SUCCEEDED(hr))
 			hr = _pStore->SetValue(key, propVar);
-		WriteLog(L"SetValue returned 0x%08X", hr);
+		if (FAILED(hr))
+			LOG_ERROR(L"SetValue of %s for '%s' failed with 0x%08X", PropName(key).c_str(), _pszFilePath, hr);
 		return hr;
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in SetValue");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in SetValue");
+		return E_UNEXPECTED;
 	}
 }
 
@@ -322,17 +221,20 @@ HRESULT CPropertyHandler::Commit()
 {
 	try
 	{
-		WriteLog(L"Commit called");
+		LOG_VERBOSE(L"Commit called");
 		HRESULT hr = OpenStore(TRUE);
 		if (SUCCEEDED(hr))
 			hr = _pStore->Commit();
-		WriteLog(L"Commit returned 0x%08X", hr);
+		if (FAILED(hr))
+			LOG_ERROR(L"Commit for '%s' failed with 0x%08X", _pszFilePath, hr);
+		else
+			LOG_VERBOSE(L"Commit returned 0x%08X", hr);
+		return hr;
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in Commit");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in Commit");
+		return E_UNEXPECTED;
 	}
 }
 
@@ -352,9 +254,9 @@ DWORD CPropertyHandler::ChainedPropCount()
 
 		if (_pChainedPropStore != NULL)
 		{
-			WriteLog(L"Calling chained GetCount");
+			LOG_VERBOSE(L"Calling chained GetCount");
 			_bHaveChainedPropCount = SUCCEEDED(_pChainedPropStore->GetCount(&_cChainedPropCount));
-			WriteLog(L"Chained GetCount returned %u", _cChainedPropCount);
+			LOG_VERBOSE(L"Chained GetCount returned %u", _cChainedPropCount);
 		}
 		else
 			_bHaveChainedPropCount = TRUE;
@@ -367,7 +269,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 	try
 	{
 		HRESULT hr = S_OK;
-		WriteLog(L"Initialize for '%s' mode=0x%X", pszFilePath, grfMode);
+		LOG_VERBOSE(L"Initialize for '%s' mode=0x%X", pszFilePath, grfMode);
 
 		wcscpy_s(_pszFilePath, MAX_PATH, pszFilePath);
 
@@ -389,11 +291,11 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 			DWORD grfModeStorage = grfMode;
 			if (grfMode == (STGM_READ | STGM_SHARE_DENY_NONE))
 			{
-				WriteLog(L"Upgrading storage from deny none to deny write so that the indexing service works");
+				LOG_VERBOSE(L"Upgrading storage from deny none to deny write so that the indexing service works");
 				grfModeStorage = (STGM_READ | STGM_SHARE_DENY_WRITE);
 			}
 
-			WriteLog(L"Opening property store %s", bReadWrite ? L"Read/Write" : L"Read only");
+			LOG_VERBOSE(L"Opening property store %s", bReadWrite ? L"Read/Write" : L"Read only");
 			hr = (v_pfnStgOpenStorageEx)(_pszFilePath, grfModeStorage, STGFMT_FILE, 0, NULL, 0,
 				IID_IPropertySetStorage, (void**)&pPropSetStg);
 
@@ -405,7 +307,8 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 
 			SafeRelease(&pPropSetStg);
 
-			WriteLog(L"Open property store returned 0x%08X", hr);
+			if (FAILED(hr))
+				LOG_ERROR(L"Opening the metadata of '%s' failed with 0x%08X", _pszFilePath, hr);
 			if (SUCCEEDED(hr))
 				_bReadWrite = bReadWrite;
 			else
@@ -434,7 +337,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 					CLSID clsid;
 					if (SUCCEEDED(CLSIDFromString(szBuf, &clsid)))
 					{
-						WriteLog(L"Initializing read-only chained property handler: %s", FormatGuid(clsid).c_str());
+						LOG_VERBOSE(L"Initializing read-only chained property handler: %s", FormatGuid(clsid).c_str());
 						HRESULT hr2 = CoCreateInstance(clsid, NULL, CLSCTX_ALL, IID_IPropertyStore, (void **)&_pChainedPropStore);
 						if (SUCCEEDED(hr2))
 						{
@@ -467,7 +370,8 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 								_pChainedPropStore = NULL;
 							}
 						}
-						WriteLog(L"Chained property store Initialize returned 0x%08X", hr);
+						if (FAILED(hr2))
+							LOG_ERROR(L"Initializing chained property handler %s for '%s' failed with 0x%08X", FormatGuid(clsid).c_str(), _pszFilePath, hr2);
 					}
 				}
 
@@ -479,9 +383,8 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
 	}
 	catch (...)
 	{
-		WriteLog(L"Unknown exception in Initialize");
-		throw;
-		//return E_FAIL;
+		LOG_ERROR(L"Unexpected exception in Initialize");
+		return E_UNEXPECTED;
 	}
 }
 

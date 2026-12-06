@@ -35,9 +35,6 @@
   </ImportGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <!-- Explorer must survive anything that goes wrong in here, including structured exceptions raised by
-           third party handlers that we chain to, so catch(...) needs to see them as well. -->
-      <ExceptionHandling>Async</ExceptionHandling>
       <PreprocessorDefinitions>_WINDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
@@ -47,12 +44,15 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\FileMetaSettings.h" />
     <ClInclude Include="dll.h" />
+    <ClInclude Include="Log.h" />
     <ClInclude Include="RegisterExtension.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Dll.cpp" />
+    <ClCompile Include="Log.cpp" />
     <ClCompile Include="PropertyHandler.cpp" />
     <ClCompile Include="RegisterExtension.cpp" />
   </ItemGroup>
