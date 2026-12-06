@@ -108,7 +108,7 @@ HRESULT CRegisterExtension::RegSetKeyValuePrintf(HKEY hkey, PCWSTR pszKeyFormatS
     if (SUCCEEDED(hr))
     {
         hr = HRESULT_FROM_WIN32(RegSetKeyValueW(hkey, szKeyName, pszValueName, REG_SZ, pszValue,
-            lstrlen(pszValue) * sizeof(*pszValue)));
+            (lstrlen(pszValue) + 1) * sizeof(*pszValue)));
     }
 
     va_end(argList);

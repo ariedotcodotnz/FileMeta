@@ -21,7 +21,9 @@
 #include <thread>
 #include <atomic>
 #include <cstdio>
+#include <wincodec.h>
 #include "..\..\PropertyHandler\dll.h"
+#include "..\..\PropertyHandler\ChainedHandler.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -56,6 +58,19 @@ static HRESULT CreateHandler(REFIID riid, void** ppv)
         return HRESULT_FROM_WIN32(GetLastError());
     ComPtr<IClassFactory> factory;
     HRESULT hr = pfn(__uuidof(CPropertyHandler), IID_PPV_ARGS(&factory));
+    if (SUCCEEDED(hr))
+        hr = factory->CreateInstance(nullptr, riid, ppv);
+    return hr;
+}
+
+static HRESULT CreateHost(REFIID riid, void** ppv)
+{
+    typedef HRESULT(STDAPICALLTYPE* PFN_GETCLASSOBJECT)(REFCLSID, REFIID, void**);
+    auto pfn = reinterpret_cast<PFN_GETCLASSOBJECT>(GetProcAddress(g_dll, "DllGetClassObject"));
+    if (!pfn)
+        return HRESULT_FROM_WIN32(GetLastError());
+    ComPtr<IClassFactory> factory;
+    HRESULT hr = pfn(__uuidof(CChainedHandlerHost), IID_PPV_ARGS(&factory));
     if (SUCCEEDED(hr))
         hr = factory->CreateInstance(nullptr, riid, ppv);
     return hr;
@@ -328,6 +343,139 @@ static void TestReaderHoldingFileDoesNotBlockWriter()
     CHECK(ReadString(file, PKEY_Comment) == L"Two", L"second write lost");
 }
 
+static void TestHostInProcess()
+{
+    // The host that runs chained handlers in a surrogate process refuses anything but reading
+    ComPtr<IPropertyStore> host;
+    CHECK_HR(CreateHost(IID_PPV_ARGS(&host)));
+    DWORD count = 99;
+    CHECK(FAILED(host->GetCount(&count)) && count == 0, L"uninitialised host returned a count");
+
+    std::wstring file = g_work + L"\\no chained handler.txt";
+    CreateTestFile(file);
+    ComPtr<IInitializeWithFile> init;
+    CHECK_HR(host.As(&init));
+    HRESULT hr = init->Initialize(file.c_str(), STGM_READWRITE);
+    CHECK(hr == STG_E_ACCESSDENIED, L"host accepted read-write mode (0x%08X)", hr);
+    hr = init->Initialize(file.c_str(), STGM_READ);
+    CHECK(hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND), L"host without a chained handler returned 0x%08X", hr);
+
+    PROPVARIANT pv;
+    InitPropVariantFromString(L"x", &pv);
+    hr = host->SetValue(PKEY_Comment, pv);
+    PropVariantClear(&pv);
+    CHECK(hr == STG_E_ACCESSDENIED, L"host SetValue returned 0x%08X", hr);
+    hr = host->Commit();
+    CHECK(hr == STG_E_ACCESSDENIED, L"host Commit returned 0x%08X", hr);
+}
+
+// ---- Tests that need FileMeta registered, and a Chained value for .jpg, as set up by the CI workflow ----
+
+static void CreateJpeg(const std::wstring& path, UINT width, UINT height)
+{
+    ComPtr<IWICImagingFactory> factory;
+    CHECK_HR(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)));
+    ComPtr<IWICStream> stream;
+    CHECK_HR(factory->CreateStream(&stream));
+    CHECK_HR(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
+    ComPtr<IWICBitmapEncoder> encoder;
+    CHECK_HR(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder));
+    CHECK_HR(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
+    ComPtr<IWICBitmapFrameEncode> frame;
+    CHECK_HR(encoder->CreateNewFrame(&frame, nullptr));
+    CHECK_HR(frame->Initialize(nullptr));
+    CHECK_HR(frame->SetSize(width, height));
+    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    CHECK_HR(frame->SetPixelFormat(&format));
+    std::vector<BYTE> pixels(width * height * 3, 0x80);
+    CHECK_HR(frame->WritePixels(height, width * 3, static_cast<UINT>(pixels.size()), pixels.data()));
+    CHECK_HR(frame->Commit());
+    CHECK_HR(encoder->Commit());
+}
+
+static void SetIsolation(DWORD value)
+{
+    CHECK(RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"ChainedHandlerIsolation", REG_DWORD, &value, sizeof(value)) == ERROR_SUCCESS,
+        L"could not set ChainedHandlerIsolation");
+}
+
+static void ClearIsolation()
+{
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\FileMeta", L"ChainedHandlerIsolation");
+}
+
+static void CheckChainedJpeg(const std::wstring& file)
+{
+    // The width comes from the chained (Windows) handler, and the comment from FileMeta
+    ComPtr<IPropertyStore> store;
+    CHECK_HR(OpenHandler(file, ReadMode, store));
+    PROPVARIANT pv;
+    CHECK_HR(store->GetValue(PKEY_Image_HorizontalSize, &pv));
+    UINT width = 0;
+    PropVariantToUInt32(pv, &width);
+    PropVariantClear(&pv);
+    CHECK(width == 64, L"width from the chained handler was %u", width);
+    CHECK_HR(store->GetValue(PKEY_Comment, &pv));
+    CHECK(pv.vt == VT_LPWSTR && wcscmp(pv.pwszVal, L"Chained") == 0, L"FileMeta comment missing");
+    PropVariantClear(&pv);
+    DWORD count = 0;
+    CHECK_HR(store->GetCount(&count));
+    CHECK(count > 2, L"only %lu properties listed", count);
+}
+
+static void TestChainedInProcess()
+{
+    std::wstring file = g_work + L"\\chained.jpg";
+    CreateJpeg(file, 64, 48);
+    WriteString(file, PKEY_Comment, L"Chained");
+    SetIsolation(0);
+    try { CheckChainedJpeg(file); } catch (...) { ClearIsolation(); throw; }
+    ClearIsolation();
+}
+
+static void TestChainedOutOfProcess()
+{
+    std::wstring file = g_work + L"\\chained.jpg";
+    CreateJpeg(file, 64, 48);
+    WriteString(file, PKEY_Comment, L"Chained");
+
+    // The host can be started in a surrogate process and loads the chained handler there
+    ComPtr<IPropertyStore> host;
+    CHECK_HR(CoCreateInstance(__uuidof(CChainedHandlerHost), nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&host)));
+    ComPtr<IInitializeWithFile> init;
+    CHECK_HR(host.As(&init));
+    CHECK_HR(init->Initialize(file.c_str(), STGM_READ));
+    PROPVARIANT pv;
+    CHECK_HR(host->GetValue(PKEY_Image_HorizontalSize, &pv));
+    PropVariantClear(&pv);
+    host.Reset();
+
+    // With isolation forced, the handler can only get the width through the host
+    SetIsolation(2);
+    try { CheckChainedJpeg(file); } catch (...) { ClearIsolation(); throw; }
+    ClearIsolation();
+
+    // And the default setting works too
+    CheckChainedJpeg(file);
+}
+
+static void TestChainedToItself()
+{
+    // A Chained value that points back at FileMeta must not make it recurse
+    std::wstring key = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PropertySystem\\PropertyHandlers\\.fmloop";
+    WCHAR clsid[40];
+    StringFromGUID2(__uuidof(CPropertyHandler), clsid, ARRAYSIZE(clsid));
+    CHECK(RegSetKeyValueW(HKEY_LOCAL_MACHINE, key.c_str(), L"Chained", REG_SZ, clsid, (DWORD)((wcslen(clsid) + 1) * sizeof(WCHAR))) == ERROR_SUCCESS,
+        L"could not write test registry key");
+    std::wstring file = g_work + L"\\loop.fmloop";
+    CreateTestFile(file);
+    WriteString(file, PKEY_Comment, L"Loop");
+    std::wstring value;
+    try { value = ReadString(file, PKEY_Comment); } catch (...) { RegDeleteTreeW(HKEY_LOCAL_MACHINE, key.c_str()); throw; }
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, key.c_str());
+    CHECK(value == L"Loop", L"comment not read");
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3)
@@ -360,7 +508,14 @@ int wmain(int argc, wchar_t** argv)
     Run(L"Uninitialised handler", TestUninitialised);
     Run(L"Concurrent readers", TestConcurrentReaders);
     Run(L"Reader does not block writer", TestReaderHoldingFileDoesNotBlockWriter);
-    (void)registered;
+    Run(L"Chained handler host, in-process", TestHostInProcess);
+
+    if (registered)
+    {
+        Run(L"Chained handler in-process", TestChainedInProcess);
+        Run(L"Chained handler in a surrogate process", TestChainedOutOfProcess);
+        Run(L"Chained to itself", TestChainedToItself);
+    }
 
     wprintf(L"\n%d of %d tests failed\n", g_failures, g_tests);
     CoUninitialize();

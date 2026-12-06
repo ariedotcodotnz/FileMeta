@@ -14,6 +14,8 @@
 //   and writes the changed ones in Commit.
 // - If the metadata cannot be read at all, for example on a FAT or exFAT drive or a cloud drive with no alternate
 //   data streams, the handler still works for reading, showing only the chained handler's properties.
+// - The chained handler is loaded only when one of its properties is wanted, and normally in a separate process
+//   (see ChainedHandler.h).
 
 #include <windows.h>
 #include <shlwapi.h>
@@ -25,6 +27,7 @@
 #include "dll.h"
 #include "RegisterExtension.h"
 #include "Log.h"
+#include "ChainedHandler.h"
 #include "..\Common\FileMetaSettings.h"
 
 extern PFN_STGOPENSTGEX v_pfnStgOpenStorageEx;
@@ -121,74 +124,15 @@ namespace
         }
         return hr;
     }
-
-    // Finds, creates and initializes the property handler that FileMeta extends for this file's type, if there is one
-    HRESULT CreateChainedStore(const std::wstring& path, IPropertyStore** ppStore)
-    {
-        *ppStore = NULL;
-        std::wstring ext = FileMetaPaths::GetExtension(path);
-        if (ext.empty())
-            return S_FALSE;
-
-        // Chained property handlers are configured in a Chained property value added to the standard property system key
-        WCHAR szBuf[64];
-        DWORD nBufLen = sizeof(szBuf);
-        std::wstring keyName = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PropertySystem\\PropertyHandlers\\" + ext;
-        if (RegGetValue(HKEY_LOCAL_MACHINE, keyName.c_str(), L"Chained", RRF_RT_REG_SZ, NULL, szBuf, &nBufLen) != ERROR_SUCCESS)
-            return S_FALSE;
-
-        CLSID clsid;
-        HRESULT hr = CLSIDFromString(szBuf, &clsid);
-        if (FAILED(hr))
-            return hr;
-
-        // We only ever open a chained property handler read-only
-        LOG_VERBOSE(L"Initializing read-only chained property handler: %s", FormatGuid(clsid).c_str());
-        IPropertyStore* pStore = NULL;
-        hr = CoCreateInstance(clsid, NULL, CLSCTX_ALL, IID_IPropertyStore, (void **)&pStore);
-        if (SUCCEEDED(hr))
-        {
-            IInitializeWithFile *pInitWithFile;
-            hr = pStore->QueryInterface(IID_IInitializeWithFile, (void **)&pInitWithFile);
-            if (SUCCEEDED(hr))
-            {
-                hr = pInitWithFile->Initialize(path.c_str(), STGM_READ);
-                pInitWithFile->Release();
-            }
-            else
-            {
-                IInitializeWithStream *pInitWithStream;
-                hr = pStore->QueryInterface(IID_IInitializeWithStream, (void **)&pInitWithStream);
-                if (SUCCEEDED(hr))
-                {
-                    IStream *pStream;
-                    hr = SHCreateStreamOnFileEx(FileMetaPaths::ToExtendedPath(path).c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, NULL, &pStream);
-                    if (SUCCEEDED(hr))
-                    {
-                        hr = pInitWithStream->Initialize(pStream, STGM_READ);
-                        pStream->Release();
-                    }
-                    pInitWithStream->Release();
-                }
-            }
-
-            if (SUCCEEDED(hr))
-                *ppStore = pStore;
-            else
-                pStore->Release();
-        }
-
-        if (FAILED(hr))
-            LOG_ERROR(L"Initializing chained property handler %s for '%s' failed with 0x%08X", FormatGuid(clsid).c_str(), path.c_str(), hr);
-        return hr;
-    }
 }
 
 class CPropertyHandler : public IPropertyStore, public IInitializeWithFile
 {
 public:
-    CPropertyHandler() : _cRef(1), _pStore(NULL), _bReadWrite(FALSE), _pChainedPropStore(NULL), _bHaveChainedPropCount(FALSE), _cChainedPropCount(0)
+    CPropertyHandler() : _cRef(1), _pStore(NULL), _bReadWrite(FALSE), _pChainedPropStore(NULL), _bChainedLoaded(FALSE),
+        _bHaveChainedPropCount(FALSE), _cChainedPropCount(0)
     {
+        InitializeSRWLock(&_chainedLock);
         DllAddRef();
     }
 
@@ -239,6 +183,7 @@ private:
         DllRelease();
     }
 
+    IPropertyStore* ChainedStore();
     DWORD ChainedPropCount();
 
     long _cRef;
@@ -247,7 +192,9 @@ private:
     BOOL                        _bReadWrite;        // Whether we were initialized for writing
     IPropertyStore *            _pStore;            // In-memory copy of FileMeta's metadata for the file
     std::vector<PROPERTYKEY>    _changed;           // Keys set since Initialize or the last Commit
-    IPropertyStore *            _pChainedPropStore; // Chained properties store
+    IPropertyStore *            _pChainedPropStore; // Chained properties store, loaded when first needed
+    BOOL                        _bChainedLoaded;    // Whether we have tried to load the chained properties store
+    SRWLOCK                     _chainedLock;       // Guards loading the chained properties store
     BOOL                        _bHaveChainedPropCount; // Whether we have read the count of chained properties
     DWORD                       _cChainedPropCount; // Count of properties in the chained properties store
 };
@@ -309,7 +256,7 @@ HRESULT CPropertyHandler::GetAt(DWORD iProp, PROPERTYKEY *pkey)
         HRESULT hr;
         DWORD chained = ChainedPropCount();
         if (iProp < chained)
-            hr = _pChainedPropStore->GetAt(iProp, pkey);
+            hr = ChainedStore()->GetAt(iProp, pkey);
         else
             hr = _pStore->GetAt(iProp - chained, pkey);
 
@@ -343,10 +290,10 @@ HRESULT CPropertyHandler::GetValue(REFPROPERTYKEY key, PROPVARIANT *pPropVar)
         {
             if (key == PKEY_Software_ProductName)
                 hr = InitPropVariantFromString(L"FileMetadata", pPropVar);
-            else if (_pChainedPropStore != NULL)
+            else if (ChainedStore() != NULL)
             {
                 LOG_VERBOSE(L"Supplying value from the chained property store");
-                hr = _pChainedPropStore->GetValue(key, pPropVar);
+                hr = ChainedStore()->GetValue(key, pPropVar);
                 if (FAILED(hr))
                 {
                     // Not having a value from the chained handler is not an error for us
@@ -442,16 +389,38 @@ HRESULT CPropertyHandler::Commit()
     }
 }
 
+// Loads the chained handler the first time that one of its properties might be wanted, which is never when the
+// handler is only being used to write FileMeta's metadata. Failing to load it is not a reason to fail ourselves.
+IPropertyStore* CPropertyHandler::ChainedStore()
+{
+    AcquireSRWLockExclusive(&_chainedLock);
+    if (!_bChainedLoaded)
+    {
+        _bChainedLoaded = TRUE;
+        try
+        {
+            CreateChainedStore(_path, &_pChainedPropStore);
+        }
+        catch (...)
+        {
+            SafeRelease(&_pChainedPropStore);
+        }
+    }
+    ReleaseSRWLockExclusive(&_chainedLock);
+    return _pChainedPropStore;
+}
+
 DWORD CPropertyHandler::ChainedPropCount()
 {
     if (!_bHaveChainedPropCount)
     {
         _cChainedPropCount = 0;
 
-        if (_pChainedPropStore != NULL)
+        IPropertyStore* pChained = ChainedStore();
+        if (pChained != NULL)
         {
             LOG_VERBOSE(L"Calling chained GetCount");
-            if (FAILED(_pChainedPropStore->GetCount(&_cChainedPropCount)))
+            if (FAILED(pChained->GetCount(&_cChainedPropCount)))
                 _cChainedPropCount = 0;
             LOG_VERBOSE(L"Chained GetCount returned %u", _cChainedPropCount);
         }
@@ -505,10 +474,7 @@ HRESULT CPropertyHandler::Initialize(LPCWSTR pszFilePath, DWORD grfMode)
         }
         _pStore = pMemoryStore;
 
-        // Check if a chained property handler is configured, and if there is one, load and initialize it too.
-        // Failing to do that is not a reason to fail ourselves.
-        CreateChainedStore(_path, &_pChainedPropStore);
-
+        // Any chained property handler is loaded when it is first needed
         return S_OK;
     }
     catch (...)

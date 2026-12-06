@@ -23,6 +23,13 @@ namespace FileMetaSettings
     // Only the current and one old file are kept, so the logs never use more than twice this.
     static const WCHAR LogMaxSizeKB[] = L"LogMaxSizeKB";
 
+    // DWORD: how to load the property handler that FileMeta extends for a file type (the "chained" handler):
+    //   0 = inside the calling program, as FileMeta 1.6 did;
+    //   1 = automatic (default): in a separate COM surrogate process (dllhost.exe), unless the handler declares
+    //       that it is safe in-process, or the surrogate cannot be started from the calling program;
+    //   2 = always in a separate process; if that cannot be done, show only FileMeta's own properties.
+    static const WCHAR ChainedHandlerIsolation[] = L"ChainedHandlerIsolation";
+
     inline bool ReadDword(HKEY root, REGSAM view, PCWSTR name, DWORD& value)
     {
         HKEY key;
