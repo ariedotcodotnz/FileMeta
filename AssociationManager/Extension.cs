@@ -320,12 +320,22 @@ namespace FileMetadataAssociationManager
         //    return result;
         //}
 
+#if x64
+        // On 64-bit Windows, the property handlers for 32-bit programs are registered in the 32-bit view of the registry
+        private static RegistryKey Open32BitPropertyHandlers(bool writable)
+        {
+            using (RegistryKey hklm32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+            {
+                return hklm32.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", writable);
+            }
+        }
+#endif
+
         private void AddPropertyHandler()
         {
 #if x64
             // On 64-bit machines, set up the 32-bit property handler, so that 32-bit applications can also access our properties
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(true))
             {
                 using (RegistryKey handler = handlers.CreateSubKey(Name))
                 {
@@ -527,8 +537,7 @@ namespace FileMetadataAssociationManager
             }
 #if x64
             // On 64-bit machines, check that we have a 32-bit property handler, as we now set up both 
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(false))
             {
                 using (RegistryKey handler = handlers.OpenSubKey(Name, false))
                 {
@@ -631,8 +640,7 @@ namespace FileMetadataAssociationManager
         {
 #if x64
             // On 64-bit machines, remove the 32-bit property handler, as we set up both 
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(true))
             {
                 bool delete = false;
                 using (RegistryKey handler = handlers.OpenSubKey(Name, true))
