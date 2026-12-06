@@ -17,7 +17,9 @@ namespace FileMetadataAssociationManager
     public class State
     {
         private ObservableCollectionWithReset<Extension> extensions = new ObservableCollectionWithReset<Extension>();
-        private Dictionary<string, Extension> dictExtensions = new Dictionary<string, Extension>();
+        // Extensions are compared as the registry compares key names: without regard to case, whatever the user's
+        // language, so that, for instance, .TIF is .tif in Turkish too
+        private Dictionary<string, Extension> dictExtensions = new Dictionary<string, Extension>(StringComparer.OrdinalIgnoreCase);
         private List<Profile> builtInProfiles = new List<Profile>();
         private List<TreeItem> allProperties = new List<TreeItem>();
         private List<string> groupProperties = new List<string>();
@@ -352,7 +354,7 @@ namespace FileMetadataAssociationManager
         {
             Extension e = new Extension() { Name = name, State = this };
             e.RecordPropertyHandler(null, null);
-            dictExtensions.Add(name.ToLower(), e);
+            dictExtensions.Add(name, e);
             Extensions.Add(e);
 
             return e;
@@ -361,7 +363,7 @@ namespace FileMetadataAssociationManager
         public Extension GetExtensionByName(string name)
         {
             Extension e;
-            if (dictExtensions.TryGetValue(name.ToLower(), out e))
+            if (dictExtensions.TryGetValue(name, out e))
                 return e;
             else
                 return null;
@@ -387,34 +389,39 @@ namespace FileMetadataAssociationManager
 
         private void PopulateExtensions()
         {
-            var hkcr = Registry.ClassesRoot;
-
-            // get all the extensions in the registry
-            foreach (string name in hkcr.GetSubKeyNames())
+            // Get all the extensions in the registry. HKEY_CLASSES_ROOT merges the classes of the machine with those
+            // of the user, so the same extension can appear twice, differently capitalised, which used to stop the
+            // Association Manager as it started (upstream issues #149 and #103)
+            foreach (string name in Registry.ClassesRoot.GetSubKeyNames())
             {
-                if (name.StartsWith("."))
+                if (name.StartsWith(".") && !dictExtensions.ContainsKey(name))
                 {
                     Extension e = new Extension() { Name = name, State = this };
-                    dictExtensions.Add(name.ToLower(), e);
+                    dictExtensions.Add(name, e);
                     Extensions.Add(e);
                 }
             }
 
-            // get all the current handlers
+            // Get all the current handlers. One that cannot be read, or whose values are not text, is passed over,
+            // and its extension shown as having no handler, rather than stopping the Association Manager.
             using (RegistryKey handlers = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", false))
             {
-                foreach (string name in handlers.GetSubKeyNames())
+                foreach (string name in handlers != null ? handlers.GetSubKeyNames() : new string[0])
                 {
-                    using (RegistryKey key = handlers.OpenSubKey(name, false))
-                    {
-                        string handlerGuid = (string)key.GetValue(null);
-                        string handlerChainedGuid = (string)key.GetValue(Extension.ChainedValueName);
+                    Extension e;
+                    if (!dictExtensions.TryGetValue(name, out e))
+                        continue;
 
-                        Extension e;
-                        if (dictExtensions.TryGetValue(name.ToLower(), out e))
+                    try
+                    {
+                        using (RegistryKey key = handlers.OpenSubKey(name, false))
                         {
-                            e.RecordPropertyHandler(handlerGuid, handlerChainedGuid);
+                            if (key != null)
+                                e.RecordPropertyHandler(key.GetValue(null) as string, key.GetValue(Extension.ChainedValueName) as string);
                         }
+                    }
+                    catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException || ex is IOException)
+                    {
                     }
                 }
             }

@@ -37,6 +37,11 @@ namespace FileMetadataAssociationManager
             {
                 System.Windows.MessageBox.Show(ae.DisplayString, LocalizedMessages.ErrorHeader);
             }
+            catch (Exception ex)
+            {
+                // Go on with what could be read (upstream issues #149 and #103)
+                ErrorReport.Show(ex, LocalizedMessages.ErrorStarting);
+            }
          }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -103,8 +108,7 @@ namespace FileMetadataAssociationManager
             }
             catch (Exception ex)
             {
-                Clipboard.SetText(ex.ToString());
-                System.Windows.MessageBox.Show(ex.ToString(), LocalizedMessages.ErrorHeader);
+                ErrorReport.Show(ex);
             }
         }
 
@@ -120,8 +124,7 @@ namespace FileMetadataAssociationManager
             }
             catch (Exception ex)
             {
-                Clipboard.SetText(ex.ToString());
-                System.Windows.MessageBox.Show(ex.ToString(), LocalizedMessages.ErrorHeader);
+                ErrorReport.Show(ex);
             }
         }
 
@@ -182,7 +185,7 @@ namespace FileMetadataAssociationManager
                     p.WaitForExit(); // possibly with a timeout
                 }
             }
-            catch (System.Exception ex)
+            catch (Exception)
             {
                 failed = true;
             }
@@ -207,6 +210,10 @@ namespace FileMetadataAssociationManager
             catch (AssocMgrException ae)
             {
                 System.Windows.MessageBox.Show(ae.DisplayString, LocalizedMessages.ErrorHeader);
+            }
+            catch (Exception ex)
+            {
+                ErrorReport.Show(ex);
             }
         }
     }

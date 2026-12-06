@@ -282,4 +282,10 @@
   <data name="WindowsWontExtendHandler" xml:space="preserve">
     <value>Windows will not allow the handler for {0} to be extended. Using profile with Windows handler.</value>
   </data>
+  <data name="ErrorDetailsLogged" xml:space="preserve">
+    <value>The details have been written to {0}</value>
+  </data>
+  <data name="ErrorStarting" xml:space="preserve">
+    <value>Not everything that File Meta Association Manager needs could be read, so some file extensions or profiles may be missing.</value>
+  </data>
 </root>

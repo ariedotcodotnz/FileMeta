@@ -554,5 +554,23 @@ namespace AssociationMessages {
                 return ResourceManager.GetString("XmlWriteError", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The details have been written to {0}.
+        /// </summary>
+        public static string ErrorDetailsLogged {
+            get {
+                return ResourceManager.GetString("ErrorDetailsLogged", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Not everything that File Meta Association Manager needs could be read, so some file extensions or pr[rest of string was truncated].
+        /// </summary>
+        public static string ErrorStarting {
+            get {
+                return ResourceManager.GetString("ErrorStarting", resourceCulture);
+            }
+        }
     }
 }
