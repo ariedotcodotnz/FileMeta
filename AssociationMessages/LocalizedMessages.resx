@@ -294,4 +294,10 @@
   <data name="AddExtensionTip" xml:space="preserve">
     <value>{0} is not in the list. Add it, to give it the File Meta handler.</value>
   </data>
+  <data name="SettingsNotSaved" xml:space="preserve">
+    <value>The settings could not be saved.</value>
+  </data>
+  <data name="SettingsOverridden" xml:space="preserve">
+    <value>Your own settings in HKEY_CURRENT_USER\Software\FileMeta take the place of these for you: {0}</value>
+  </data>
 </root>

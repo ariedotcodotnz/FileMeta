@@ -191,6 +191,13 @@ namespace FileMetadataAssociationManager
             view.SelectedProfile = state.SelectedProfile;
         }
 
+        private void settings_Click(object sender, RoutedEventArgs e)
+        {
+            var w = new SettingsWindow();
+            w.Owner = this;
+            w.ShowDialog();
+        }
+
         // Temporary code to enumerate extensions for which Add Handler fails
         //private void CheckForBlockedExtensions()
         //{

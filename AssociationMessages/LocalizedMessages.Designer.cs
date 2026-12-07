@@ -590,5 +590,23 @@ namespace AssociationMessages {
                 return ResourceManager.GetString("AddExtensionTip", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The settings could not be saved..
+        /// </summary>
+        public static string SettingsNotSaved {
+            get {
+                return ResourceManager.GetString("SettingsNotSaved", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Your own settings in HKEY_CURRENT_USER\Software\FileMeta take the place of these for you: {0}.
+        /// </summary>
+        public static string SettingsOverridden {
+            get {
+                return ResourceManager.GetString("SettingsOverridden", resourceCulture);
+            }
+        }
     }
 }

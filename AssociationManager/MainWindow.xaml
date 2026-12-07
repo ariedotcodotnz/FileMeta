@@ -56,6 +56,8 @@
             <Button x:Uid="removeHandler" Content="Remove File Meta Handler" Height="23" Name="removeHandler" Margin="10,0,15,0" FontSize="12" Click="removeHandler_Click" IsEnabled="{Binding Path=CanRemovePropertyHandlerEtc}" />
             <TextBlock x:Uid="TextBlock_18" Text="To manage custom profiles:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,40,0,10"/>
             <Button x:Uid="advanced" Content="Custom Profiles..." Height="23" Name="profiles" Margin="10,0,15,0" FontSize="12" Click="profiles_Click"  />
+            <TextBlock x:Uid="TextBlock_22" Text="To change how File Meta works:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,30,0,10"/>
+            <Button x:Uid="settings" Content="Settings..." Height="23" Name="settings" Margin="10,0,15,0" FontSize="12" Click="settings_Click"  />
             <TextBlock x:Uid="TextBlock_19" Text="To restart Explorer:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,30,0,10"/>
             <Button x:Uid="restartExplorer" Content="Restart Explorer" Height="23" Name="restartExplorer" Margin="10,0,15,0" FontSize="12" Click="restartExplorer_Click"  />
             <TextBlock x:Uid="TextBlock_19a" Text="To update registry for 1.5:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,30,0,10"/>
