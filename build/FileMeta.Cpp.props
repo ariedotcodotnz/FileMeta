@@ -10,6 +10,8 @@
     redistributable (msvcr100.dll) that the old installer had to carry, and that caused trouble on some
     machines (see issue #90).
   - Does not use ATL or MFC, so only the "Desktop development with C++" workload is needed.
+  - Puts what is built in x64\<configuration>\ (or <configuration>\ for Win32) in the root of the repository,
+    whether a project is built on its own or as part of FileMetadata.sln, which is where the installer looks.
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Label="Configuration">
@@ -19,6 +21,10 @@
     <CharacterSet>Unicode</CharacterSet>
     <UseOfAtl>false</UseOfAtl>
     <UseOfMfc>false</UseOfMfc>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OutDir Condition="'$(Platform)' == 'Win32'">$(MSBuildThisFileDirectory)..\$(Configuration)\</OutDir>
+    <OutDir Condition="'$(Platform)' != 'Win32'">$(MSBuildThisFileDirectory)..\$(Platform)\$(Configuration)\</OutDir>
   </PropertyGroup>
   <PropertyGroup Label="Configuration" Condition="'$(Configuration)' == 'Debug'">
     <UseDebugLibraries>true</UseDebugLibraries>
