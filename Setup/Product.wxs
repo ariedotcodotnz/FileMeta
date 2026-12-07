@@ -34,6 +34,11 @@ Thanks to Alek Davis for the 32/64-bit strategy: http://alekdavis.blogspot.co.uk
            Manufacturer="FileMeta contributors" UpgradeCode="$(var.ProductUpgradeCode)" Scope="perMachine">
     <Launch Condition="Installed OR (VersionNT &gt;= 601)" Message="[ProductName] needs Windows 7 or later." />
     <Launch Condition="Privileged" Message="You need to be an administrator to install [ProductName]" />
+    <?if $(sys.BUILDARCH) = x86 ?>
+    <!-- 64-bit Explorer cannot load a 32-bit property handler, and the 64-bit installer includes this one as well -->
+    <Launch Condition="Installed OR NOT VersionNT64"
+            Message="This is the installer for 32-bit Windows. On 64-bit Windows, use the 64-bit installer, which installs the 32-bit property handler as well, for 32-bit programs." />
+    <?endif?>
 
     <!-- The Association Manager is built for .NET Framework 4.8, whose release number is 528040 or more.
          Each release number has six digits, so they compare correctly as text. -->
