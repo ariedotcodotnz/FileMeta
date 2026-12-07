@@ -148,7 +148,7 @@
                              ItemsSource="{Binding Path=PreviewDetails}" FontSize="12">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:Uid="DataTemplate_3">
-                                <TextBlock x:Uid="TextBlock_5" Text="{Binding Path=NameString}" />
+                                <TextBlock x:Uid="TextBlock_5" Text="{Binding Path=Label}" />
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -157,7 +157,7 @@
                              ItemsSource="{Binding Path=InfoTips}" FontSize="12" >
                         <ListBox.ItemTemplate>
                             <DataTemplate x:Uid="DataTemplate_6">
-                                <TextBlock x:Uid="TextBlock_20" Text="{Binding Path=NameString}" />
+                                <TextBlock x:Uid="TextBlock_20" Text="{Binding Path=Label}" />
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -166,7 +166,7 @@
                     <TreeView.ItemTemplate>
                         <HierarchicalDataTemplate x:Uid="HierarchicalDataTemplate_2" ItemsSource="{Binding Path=Children}">
                             <Grid x:Uid="Grid_8">
-                                <TextBlock x:Uid="TextBlock_4" Text="{Binding Path=Name}" />
+                                <TextBlock x:Uid="TextBlock_4" Text="{Binding Path=Label}" />
                             </Grid>
                         </HierarchicalDataTemplate>
                     </TreeView.ItemTemplate>

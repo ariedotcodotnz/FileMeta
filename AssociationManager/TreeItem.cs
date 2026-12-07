@@ -33,6 +33,18 @@ namespace FileMetadataAssociationManager
         }
 
         public string Name { get { return name; } }
+#if !CmdLine
+        // In a profile, the name of a property or property group, with the name Explorer shows for it (upstream issue #24)
+        public string Label
+        {
+            get
+            {
+                if (Item is PropType)
+                    return (PropType)Item == PropType.Group ? PropertyLabels.GroupLabel(name) : PropertyLabels.Label(name);
+                return name;
+            }
+        }
+#endif
         public object Item { get; set; }
         public TreeItem Parent { get { return parent; } }
         public ObservableCollection<TreeItem> Children { get { return children; } }
@@ -95,6 +107,7 @@ namespace FileMetadataAssociationManager
         {
             name = newName;
             OnPropertyChanged("Name");
+            OnPropertyChanged("Label");
             OnPropertyChanged("EditableName");
         }
 

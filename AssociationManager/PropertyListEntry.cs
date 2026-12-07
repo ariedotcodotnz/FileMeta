@@ -13,6 +13,10 @@ namespace FileMetadataAssociationManager
         public bool Asterisk { get; set; }
         public string Name { get; set; }
         public string NameString { get { return Asterisk ? "*" + Name : Name; } }
+#if !CmdLine
+        // The name with the name Explorer shows for the property (upstream issue #24)
+        public string Label { get { return PropertyLabels.Label(NameString); } }
+#endif
 
         public PropertyListEntry(string nameString)
         {
@@ -32,6 +36,7 @@ namespace FileMetadataAssociationManager
         {
             Asterisk = !Asterisk;
             OnPropertyChanged("NameString");
+            OnPropertyChanged("Label");
         }
 
         public event PropertyChangedEventHandler PropertyChanged;

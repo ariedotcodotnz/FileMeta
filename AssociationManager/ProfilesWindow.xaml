@@ -9,6 +9,7 @@
         Title="Custom Profile Definition" Height="800" Width="1000" MinHeight="400" MinWidth="700" FontSize="12" WindowStartupLocation="CenterOwner" 
         Loaded="Window_Loaded" Closing="Window_Closing">
     <Window.Resources>
+        <l:GroupLabelConverter x:Key="GroupLabel"/>
         <RoutedUICommand x:Uid="RoutedUICommand_1" x:Key="Clone" Text="Clone" />
         <RoutedUICommand x:Uid="RoutedUICommand_2" x:Key="Rename" Text="Rename" />
         <RoutedUICommand x:Uid="RoutedUICommand_3" x:Key="ToggleEdit" Text="TE" />
@@ -122,7 +123,7 @@
                      dd:DragDrop.IsDragSource="True">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:Uid="DataTemplate_4">
-                        <TextBlock x:Uid="TextBlock_6" Text="{Binding Path=.}" />
+                        <TextBlock x:Uid="TextBlock_6" Text="{Binding Path=., Converter={StaticResource GroupLabel}}" />
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
@@ -203,7 +204,7 @@
                     <TreeView.ItemTemplate>
                         <HierarchicalDataTemplate x:Uid="HierarchicalDataTemplate_2" ItemsSource="{Binding Path=Children}">
                             <Grid x:Uid="Grid_8">
-                                <TextBlock x:Uid="TextBlock_4" Text="{Binding Path=Name}" />
+                                <TextBlock x:Uid="TextBlock_4" Text="{Binding Path=Label}" />
                             </Grid>
                         </HierarchicalDataTemplate>
                     </TreeView.ItemTemplate>
@@ -239,7 +240,7 @@
                         </ListBox.CommandBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:Uid="DataTemplate_3">
-                                <TextBlock x:Uid="TextBlock_5" Text="{Binding Path=NameString}" />
+                                <TextBlock x:Uid="TextBlock_5" Text="{Binding Path=Label}" />
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -258,7 +259,7 @@
                         </ListBox.CommandBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:Uid="DataTemplate_5">
-                                <TextBlock x:Uid="TextBlock_8" Text="{Binding Path=NameString}" />
+                                <TextBlock x:Uid="TextBlock_8" Text="{Binding Path=Label}" />
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
