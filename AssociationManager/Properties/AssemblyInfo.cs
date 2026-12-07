@@ -10,9 +10,9 @@ using System.Windows;
 [assembly: AssemblyTitle("FileMeta Association Manager")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("Dijji")]
+[assembly: AssemblyCompany("FileMeta contributors")]
 [assembly: AssemblyProduct("File Metadata")]
-[assembly: AssemblyCopyright("Copyright ©  2013, 2014")]
+[assembly: AssemblyCopyright("Copyright © 2013-2020 Dijji, 2026 FileMeta contributors")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
