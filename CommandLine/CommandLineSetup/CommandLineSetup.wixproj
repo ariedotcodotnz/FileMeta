@@ -1,69 +1,34 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <PropertyGroup>
-    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
-    <Platform Condition=" '$(Platform)' == '' ">x86</Platform>
-    <ProductVersion>3.7</ProductVersion>
-    <ProjectGuid>{149e83a0-b8c5-45d7-a61c-e1de0d79f06c}</ProjectGuid>
-    <SchemaVersion>2.0</SchemaVersion>
-    <OutputName>CommandLineSetup</OutputName>
-    <OutputType>Package</OutputType>
-    <WixTargetsPath Condition=" '$(WixTargetsPath)' == '' AND '$(MSBuildExtensionsPath32)' != '' ">$(MSBuildExtensionsPath32)\Microsoft\WiX\v3.x\Wix.targets</WixTargetsPath>
-    <WixTargetsPath Condition=" '$(WixTargetsPath)' == '' ">$(MSBuildExtensionsPath)\Microsoft\WiX\v3.x\Wix.targets</WixTargetsPath>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x86' ">
-    <OutputPath>bin\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-    <DefineConstants>Debug</DefineConstants>
-    <SuppressAllWarnings>False</SuppressAllWarnings>
-    <Pedantic>True</Pedantic>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x86' ">
-    <OutputPath>bin\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
-    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-    <DefineConstants>Debug</DefineConstants>
-    <SuppressAllWarnings>False</SuppressAllWarnings>
-    <Pedantic>True</Pedantic>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
-    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="Product.wxs" />
-  </ItemGroup>
-  <ItemGroup>
-    <WixExtension Include="WixUIExtension">
-      <HintPath>$(WixExtDir)\WixUIExtension.dll</HintPath>
-      <Name>WixUIExtension</Name>
-    </WixExtension>
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\FileMeta.vcxproj">
-      <Name>CommandLine</Name>
-      <Project>{8e86ebf1-8b1f-4035-a21b-3a566ff04c7f}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-  </ItemGroup>
-  <Import Project="$(WixTargetsPath)" />
-  <PropertyGroup>
-    <PostBuildEvent>if not exist "$(ProjectDir)msi" mkdir  "$(ProjectDir)msi" 
-if not exist "$(ProjectDir)msi\$(Configuration)" mkdir  "$(ProjectDir)msi\$(Configuration)"
-copy "!(TargetPath)" "$(ProjectDir)msi\$(Configuration)\FileMeta$(TargetName)($(PlatformName))$(TargetExt)" /Y /V</PostBuildEvent>
-  </PropertyGroup>
+﻿<Project Sdk="WixToolset.Sdk/5.0.2">
   <!--
-	To modify your build process, add your task inside one of the targets below and uncomment it.
-	Other similar extension points exist, see Wix.targets.
-	<Target Name="BeforeBuild">
-	</Target>
-	<Target Name="AfterBuild">
-	</Target>
-	-->
+    Builds the installer for the command line utility alone, with WiX Toolset v5 (https://wixtoolset.org), which is
+    fetched from NuGet. FileMeta.vcxproj must be built first, for the same configuration and platform:
+
+      dotnet build CommandLine\CommandLineSetup\CommandLineSetup.wixproj -c Release -p:Platform=x64
+
+    build.ps1, in the root of the repository, builds everything. The installer is written to
+    CommandLine\CommandLineSetup\bin\<platform>\<configuration>\.
+  -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' Or '$(Platform)' == 'AnyCPU' ">x64</Platform>
+    <ProductVersion Condition=" '$(ProductVersion)' == '' ">1.7.0</ProductVersion>
+    <OutputName>FileMetaCommandLine-$(ProductVersion)-$(Platform)</OutputName>
+    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
+    <SuppressPdbOutput>true</SuppressPdbOutput>
+
+    <!-- Where FileMeta.vcxproj puts what it builds (see build\FileMeta.Cpp.props) -->
+    <RepoDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))\</RepoDir>
+    <CommandLineDir Condition=" '$(Platform)' == 'x64' ">$(RepoDir)x64\$(Configuration)\</CommandLineDir>
+    <CommandLineDir Condition=" '$(Platform)' != 'x64' ">$(RepoDir)$(Configuration)\</CommandLineDir>
+    <DefineConstants>$(DefineConstants);ProductVersion=$(ProductVersion);CommandLineDir=$(CommandLineDir)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <Target Name="CheckProgramBuilt" BeforeTargets="CoreCompile">
+    <Error Condition=" !Exists('$(CommandLineDir)FileMeta.exe') "
+           Text="$(CommandLineDir)FileMeta.exe has not been built. Build FileMeta.vcxproj, or FileMetadata.sln, for $(Configuration) and $(Platform) first, or run build.ps1." />
+  </Target>
 </Project>

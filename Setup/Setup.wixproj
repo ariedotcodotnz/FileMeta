@@ -1,105 +1,53 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <PropertyGroup>
-    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
-    <Platform Condition=" '$(Platform)' == '' ">x86</Platform>
-    <ProductVersion>3.7</ProductVersion>
-    <ProjectGuid>{b6a6838f-e450-49e2-99dc-e2b99b28dbf3}</ProjectGuid>
-    <SchemaVersion>2.0</SchemaVersion>
-    <OutputName>FileMeta</OutputName>
-    <OutputType>Package</OutputType>
-    <WixTargetsPath Condition=" '$(WixTargetsPath)' == '' AND '$(MSBuildExtensionsPath32)' != '' ">$(MSBuildExtensionsPath32)\Microsoft\WiX\v3.x\Wix.targets</WixTargetsPath>
-    <WixTargetsPath Condition=" '$(WixTargetsPath)' == '' ">$(MSBuildExtensionsPath)\Microsoft\WiX\v3.x\Wix.targets</WixTargetsPath>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x86' ">
-    <OutputPath>bin\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-    <DefineConstants>Debug</DefineConstants>
-    <SuppressAllWarnings>False</SuppressAllWarnings>
-    <Pedantic>True</Pedantic>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x86' ">
-    <OutputPath>bin\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
-    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-    <DefineConstants>Debug</DefineConstants>
-    <SuppressAllWarnings>False</SuppressAllWarnings>
-    <Pedantic>True</Pedantic>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
-    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Platform)\$(Configuration)\</IntermediateOutputPath>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="Product.wxs" />
-  </ItemGroup>
-  <ItemGroup>
-    <WixExtension Include="WixUIExtension">
-      <HintPath>$(WixExtDir)\WixUIExtension.dll</HintPath>
-      <Name>WixUIExtension</Name>
-    </WixExtension>
-    <WixExtension Include="WixNetFxExtension">
-      <HintPath>$(WixExtDir)\WixNetFxExtension.dll</HintPath>
-      <Name>WixNetFxExtension</Name>
-    </WixExtension>
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\CommandLineAssociationManager\CommandLineAssociationManager.csproj">
-      <Name>CommandLineAssociationManager</Name>
-      <Project>{4198d440-3c47-4183-b28a-e2b10fdef045}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-    <ProjectReference Include="..\CommandLine\FileMeta.vcxproj">
-      <Name>CommandLine</Name>
-      <Project>{8e86ebf1-8b1f-4035-a21b-3a566ff04c7f}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-    <ProjectReference Include="..\ContextMenuHandler\ContextMenuHandler.vcxproj">
-      <Name>FileMetaContextMenuHandler</Name>
-      <Project>{c49ff559-b840-4bc8-bc85-a0020bae8d06}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-    <ProjectReference Include="..\AssociationManager\FileMetaAssociationManager.csproj">
-      <Name>FileMetaAssociationManager</Name>
-      <Project>{df556225-1366-45f7-bd00-7465ba300f05}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-    <ProjectReference Include="..\PropertyHandler\PropertyHandler.vcxproj">
-      <Name>FileMetaPropertyHandler</Name>
-      <Project>{9a425e8e-90b6-4a69-bb97-f858d6f79407}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
-  </ItemGroup>
-  <Import Project="$(WixTargetsPath)" />
-  <PropertyGroup>
-    <PostBuildEvent>if not exist "$(ProjectDir)msi" mkdir  "$(ProjectDir)msi" 
-if not exist "$(ProjectDir)msi\$(Configuration)" mkdir  "$(ProjectDir)msi\$(Configuration)"
-copy "!(TargetPath)" "$(ProjectDir)msi\$(Configuration)\$(TargetName)($(PlatformName))$(TargetExt)" /Y /V</PostBuildEvent>
-  </PropertyGroup>
+﻿<Project Sdk="WixToolset.Sdk/5.0.2">
   <!--
-	To modify your build process, add your task inside one of the targets below and uncomment it.
-	Other similar extension points exist, see Wix.targets.
-	<Target Name="BeforeBuild">
-	</Target>
-	<Target Name="AfterBuild">
-	</Target>
-	-->
+    Builds the File Metadata installer with WiX Toolset v5 (https://wixtoolset.org), which is fetched from NuGet.
+    The programs it installs must be built first, for the same configuration, and for a 64-bit installer, for both
+    x64 and x86, as it includes the 32-bit property handler. build.ps1, in the root of the repository, does all of this:
+
+      .\build.ps1
+
+    or, for one platform, once the solution is built:
+
+      dotnet build Setup\Setup.wixproj -c Release -p:Platform=x64
+
+    The installer is written to Setup\bin\<platform>\<configuration>\.
+  -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' Or '$(Platform)' == 'AnyCPU' ">x64</Platform>
+    <ProductVersion Condition=" '$(ProductVersion)' == '' ">1.7.0</ProductVersion>
+    <OutputName>FileMeta-$(ProductVersion)-$(Platform)</OutputName>
+    <OutputPath>bin\$(Platform)\$(Configuration)\</OutputPath>
+    <SuppressPdbOutput>true</SuppressPdbOutput>
+
+    <RepoDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))\</RepoDir>
+    <!-- Where the C++ projects put what they build (see build\FileMeta.Cpp.props), and where the C# projects do -->
+    <NativeDir Condition=" '$(Platform)' == 'x64' ">$(RepoDir)x64\$(Configuration)\</NativeDir>
+    <NativeDir Condition=" '$(Platform)' != 'x64' ">$(RepoDir)$(Configuration)\</NativeDir>
+    <Native32Dir>$(RepoDir)$(Configuration)\</Native32Dir>
+    <ManagedOut>bin\$(Platform)\$(Configuration)\</ManagedOut>
+
+    <DefineConstants>$(DefineConstants);ProductVersion=$(ProductVersion)</DefineConstants>
+    <DefineConstants>$(DefineConstants);NativeDir=$(NativeDir);Native32Dir=$(Native32Dir)</DefineConstants>
+    <DefineConstants>$(DefineConstants);AssociationManagerDir=$(RepoDir)AssociationManager\$(ManagedOut)</DefineConstants>
+    <DefineConstants>$(DefineConstants);CommandLineAssociationManagerDir=$(RepoDir)CommandLineAssociationManager\$(ManagedOut)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <!-- Say which program has not been built, rather than which file WiX could not find -->
+  <Target Name="CheckProgramsBuilt" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <ProgramToInstall Include="$(NativeDir)FileMetaPropertyHandler.dll" />
+      <ProgramToInstall Include="$(Native32Dir)FileMetaPropertyHandler.dll" Condition=" '$(Platform)' == 'x64' " />
+      <ProgramToInstall Include="$(NativeDir)FileMetaContextMenuHandler.dll" />
+      <ProgramToInstall Include="$(NativeDir)FileMeta.exe" />
+      <ProgramToInstall Include="$(RepoDir)AssociationManager\$(ManagedOut)FileMetaAssociationManager.exe" />
+      <ProgramToInstall Include="$(RepoDir)CommandLineAssociationManager\$(ManagedOut)FileMetaAssoc.exe" />
+    </ItemGroup>
+    <Error Condition=" !Exists('%(ProgramToInstall.Identity)') "
+           Text="%(ProgramToInstall.Identity) has not been built. Build FileMetadata.sln for $(Configuration), first, for each platform the installer needs, or run build.ps1." />
+  </Target>
 </Project>
