@@ -432,13 +432,13 @@ ExtractValue(T &destVal, const std::wstring& strVal, ValueLike vl)
     }
 
     if ( is.fail() )
-	throw( ArgParseException("Couldn't read argument value "
-				 "from string '" + strVal + "'"));
+	throw( ArgParseException(L"Couldn't read argument value "
+				 L"from string '" + strVal + L"'"));
 
 
     if ( valuesRead > 1 )
-	throw( ArgParseException("More than one valid value parsed from "
-				 "string '" + strVal + "'"));
+	throw( ArgParseException(L"More than one valid value parsed from "
+				 L"string '" + strVal + L"'"));
 
 }
 

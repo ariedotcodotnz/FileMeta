@@ -11,8 +11,9 @@
 #include <windows.h>
 
 #include <stdio.h>
+#include <tchar.h>      // __T(), used by the wide character version of TCLAP
 
-#define _ATL_CSTRING_EXPLICIT_CONSTRUCTORS      // some CString constructors will be explicit
-
-#include <atlbase.h>
-#include <atlstr.h>
+// COM smart pointers come from the Windows SDK (WRL) rather than ATL, so that only the
+// "Desktop development with C++" workload of Visual Studio is needed to build FileMeta.
+#include <wrl/client.h>
+using Microsoft::WRL::ComPtr;

@@ -30,6 +30,7 @@ namespace FileMetadataAssociationManager
         public ProfilesWindow(State state)
         {
             InitializeComponent();
+            MainWindow.FitToScreen(this);
             this.state = state;
 
             if (state.AllProperties.Count == 0)
@@ -495,7 +496,8 @@ namespace FileMetadataAssociationManager
             }
             catch (Exception ex)
             {
-                // Unclear what we can do here, as we were invoked by an event from the search text box control
+                // Invoked by an event from the search text box control, so not passed on
+                ErrorReport.Log(ex);
             }
         }
 

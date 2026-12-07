@@ -24,6 +24,7 @@ namespace FileMetadataAssociationManager
         public MainWindow()
         {
             InitializeComponent();
+            FitToScreen(this);
 
             view = new MainView(this, state);
             this.DataContext = view;
@@ -37,7 +38,52 @@ namespace FileMetadataAssociationManager
             {
                 System.Windows.MessageBox.Show(ae.DisplayString, LocalizedMessages.ErrorHeader);
             }
+            catch (Exception ex)
+            {
+                // Go on with what could be read (upstream issues #149 and #103)
+                ErrorReport.Show(ex, LocalizedMessages.ErrorStarting);
+            }
          }
+
+        // A window larger than the screen cannot be moved or resized as a whole (upstream issue #48)
+        public static void FitToScreen(Window w)
+        {
+            var area = SystemParameters.WorkArea;
+            w.Width = Math.Min(w.Width, area.Width);
+            w.Height = Math.Min(w.Height, area.Height);
+        }
+
+        private void addExtension_Click(object sender, RoutedEventArgs e)
+        {
+            Extension ext = view.AddExtension();
+            if (ext != null)
+            {
+                listExtensions.SelectedItem = ext;
+                listExtensions.ScrollIntoView(ext);
+                listExtensions.Focus();
+            }
+        }
+
+        private void filterExtensions_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            // Enter adds the extension typed, if it is not in the list, and Down moves to the list
+            if (e.Key == System.Windows.Input.Key.Enter && view.CanAddExtension)
+            {
+                addExtension_Click(sender, e);
+                e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Down && listExtensions.Items.Count > 0)
+            {
+                if (listExtensions.SelectedItem == null)
+                    listExtensions.SelectedIndex = 0;
+                var item = listExtensions.ItemContainerGenerator.ContainerFromItem(listExtensions.SelectedItem) as UIElement;
+                if (item != null)
+                    item.Focus();
+                else
+                    listExtensions.Focus();
+                e.Handled = true;
+            }
+        }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
@@ -103,8 +149,7 @@ namespace FileMetadataAssociationManager
             }
             catch (Exception ex)
             {
-                Clipboard.SetText(ex.ToString());
-                System.Windows.MessageBox.Show(ex.ToString(), LocalizedMessages.ErrorHeader);
+                ErrorReport.Show(ex);
             }
         }
 
@@ -120,8 +165,7 @@ namespace FileMetadataAssociationManager
             }
             catch (Exception ex)
             {
-                Clipboard.SetText(ex.ToString());
-                System.Windows.MessageBox.Show(ex.ToString(), LocalizedMessages.ErrorHeader);
+                ErrorReport.Show(ex);
             }
         }
 
@@ -145,6 +189,13 @@ namespace FileMetadataAssociationManager
             w.ShowDialog();
             view.RefreshProfiles();
             view.SelectedProfile = state.SelectedProfile;
+        }
+
+        private void settings_Click(object sender, RoutedEventArgs e)
+        {
+            var w = new SettingsWindow();
+            w.Owner = this;
+            w.ShowDialog();
         }
 
         // Temporary code to enumerate extensions for which Add Handler fails
@@ -182,7 +233,7 @@ namespace FileMetadataAssociationManager
                     p.WaitForExit(); // possibly with a timeout
                 }
             }
-            catch (System.Exception ex)
+            catch (Exception)
             {
                 failed = true;
             }
@@ -207,6 +258,10 @@ namespace FileMetadataAssociationManager
             catch (AssocMgrException ae)
             {
                 System.Windows.MessageBox.Show(ae.DisplayString, LocalizedMessages.ErrorHeader);
+            }
+            catch (Exception ex)
+            {
+                ErrorReport.Show(ex);
             }
         }
     }

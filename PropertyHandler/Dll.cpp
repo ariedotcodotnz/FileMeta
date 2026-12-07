@@ -9,6 +9,7 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include "dll.h"
+#include "ChainedHandler.h"
 
 
 typedef HRESULT (*PFNCREATEINSTANCE)(REFIID riid, void **ppvObject);
@@ -21,14 +22,12 @@ struct CLASS_OBJECT_INIT
 // add classes supported by this module here
 const CLASS_OBJECT_INIT c_rgClassObjectInit[] =
 {
-    { &__uuidof(CPropertyHandler), CPropertyHandler_CreateInstance }
+    { &__uuidof(CPropertyHandler), CPropertyHandler_CreateInstance },
+    { &__uuidof(CChainedHandlerHost), CChainedHandlerHost_CreateInstance },
 };
 
 
 long g_cRefModule = 0;
-BOOL              v_fRunningOnNT;        // Flag Set When on Unicode OS
-
-PFN_STGOPENSTGEX  v_pfnStgOpenStorageEx; // StgOpenStorageEx (Win2K/XP only)
 
 
 // Handle the the DLL's module
@@ -154,11 +153,14 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **ppv)
 STDAPI DllRegisterServer()
 {
     HRESULT hr = RegisterPropertyHandler();
+    if (SUCCEEDED(hr))
+        hr = RegisterChainedHandlerHost();
     return hr;
 }
 
 STDAPI DllUnregisterServer()
 {
     HRESULT hr = UnregisterPropertyHandler();
-    return hr;
+    HRESULT hr2 = UnregisterChainedHandlerHost();
+    return FAILED(hr) ? hr : hr2;
 }

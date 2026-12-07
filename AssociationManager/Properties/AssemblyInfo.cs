@@ -10,9 +10,9 @@ using System.Windows;
 [assembly: AssemblyTitle("FileMeta Association Manager")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("Dijji")]
+[assembly: AssemblyCompany("FileMeta contributors")]
 [assembly: AssemblyProduct("File Metadata")]
-[assembly: AssemblyCopyright("Copyright ©  2013, 2014")]
+[assembly: AssemblyCopyright("Copyright © 2013-2020 Dijji, 2026 FileMeta contributors")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
@@ -51,4 +51,5 @@ using System.Windows;
 // You can specify all the values or you can default the Build and Revision Numbers 
 // by using the '*' as shown below:
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("1.6.*")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]

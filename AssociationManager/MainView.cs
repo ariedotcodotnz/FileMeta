@@ -7,6 +7,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Windows;
+using System.Windows.Data;
 using AssociationMessages;
 
 namespace FileMetadataAssociationManager
@@ -29,6 +30,7 @@ namespace FileMetadataAssociationManager
         private Profile customPreviewProfileBase = null;  // Baseline profile for selected foreign handler
         private Profile customPreviewProfile = null;      // Baseline profile merged with selected profile
         private static Profile noProfile = new Profile { Name = LocalizedMessages.NullProfile, IsNull = true };  // Dummy profile to allow selection of <None>
+        private string filterText = "";
 
         public ObservableCollectionWithReset<Extension> Extensions { get { return state.Extensions; } }
         public string Restrictions { get { return state.Restrictions; } }
@@ -107,6 +109,64 @@ namespace FileMetadataAssociationManager
         }
 
         public bool CanRemovePropertyHandlerEtc { get { return handlersSelected == HandlerSet.Ours; } }
+
+        // Only the extensions whose names contain the text typed above the list are shown (upstream issues #150 and
+        // #79), as there are hundreds, and those with a handler are listed apart from those without
+        public string FilterText
+        {
+            get { return filterText; }
+            set
+            {
+                filterText = value ?? "";
+                string text = filterText.Trim();
+                CollectionViewSource.GetDefaultView(state.Extensions).Filter = text.Length == 0 ? null :
+                    (Predicate<object>)(o => ((Extension)o).Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                OnPropertyChanged("FilterText");
+                OnPropertyChanged("IsFilterEmpty");
+                OnPropertyChanged("CanAddExtension");
+                OnPropertyChanged("AddExtensionLabel");
+                OnPropertyChanged("AddExtensionTip");
+            }
+        }
+
+        public bool IsFilterEmpty { get { return filterText.Length == 0; } }
+
+        // The extension typed above the list, if it is not in the list but could be (upstream issues #42 and #117).
+        // The list holds the extensions that Windows knows of, and some, such as .fb2, may only be known once they are added.
+        public string ExtensionToAdd
+        {
+            get
+            {
+                string name = filterText.Trim();
+                if (!name.StartsWith("."))
+                    name = "." + name;
+
+                // A single extension, with no folder, wildcard, space or second dot
+                if (name.Length < 2 || name.Length > 100 || name.IndexOf('.', 1) >= 0 ||
+                    name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || name.Any(c => Char.IsWhiteSpace(c)))
+                    return null;
+
+                return state.GetExtensionByName(name) == null ? name : null;
+            }
+        }
+
+        public bool CanAddExtension { get { return ExtensionToAdd != null; } }
+        public string AddExtensionLabel { get { return String.Format(LocalizedMessages.AddExtension, ExtensionToAdd); } }
+        public string AddExtensionTip { get { return String.Format(LocalizedMessages.AddExtensionTip, ExtensionToAdd); } }
+
+        // Adds the extension typed above the list, without a handler. Nothing is written to the registry until a
+        // handler is added, after which the extension is listed from its handler.
+        public Extension AddExtension()
+        {
+            string name = ExtensionToAdd;
+            if (name == null)
+                return null;
+
+            Extension e = state.CreateExtension(name);
+            OnPropertyChanged("CanAddExtension");
+            return e;
+        }
 
         public bool SortRequired
         {

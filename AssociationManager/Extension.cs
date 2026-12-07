@@ -158,9 +158,15 @@ namespace FileMetadataAssociationManager
             }
         }
 
+        // CLSIDs in the registry may be in either case, whoever wrote them
+        private static bool IsSameGuid(string a, string b)
+        {
+            return a != null && b != null && String.Equals(a.Trim(), b, StringComparison.OrdinalIgnoreCase);
+        }
+
         public void RecordPropertyHandler(string handlerGuid, string handlerChainedGuid)
         {
-            if (handlerGuid == OurPropertyHandlerGuid)
+            if (IsSameGuid(handlerGuid, OurPropertyHandlerGuid))
             {
                 if (handlerChainedGuid != null)
                 {
@@ -320,12 +326,22 @@ namespace FileMetadataAssociationManager
         //    return result;
         //}
 
+#if x64
+        // On 64-bit Windows, the property handlers for 32-bit programs are registered in the 32-bit view of the registry
+        private static RegistryKey Open32BitPropertyHandlers(bool writable)
+        {
+            using (RegistryKey hklm32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+            {
+                return hklm32.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", writable);
+            }
+        }
+#endif
+
         private void AddPropertyHandler()
         {
 #if x64
             // On 64-bit machines, set up the 32-bit property handler, so that 32-bit applications can also access our properties
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(true))
             {
                 using (RegistryKey handler = handlers.CreateSubKey(Name))
                 {
@@ -499,9 +515,9 @@ namespace FileMetadataAssociationManager
                     return null;
 
                 // Try to identify the profile
-                pd = (string)target.GetValue(PreviewDetailsValueName);
-                opd = (string)target.GetValue(OldPreviewDetailsValueName);
-                cp = (string)target.GetValue(FileMetaCustomProfileValueName);
+                pd = target.GetValue(PreviewDetailsValueName) as string;
+                opd = target.GetValue(OldPreviewDetailsValueName) as string;
+                cp = target.GetValue(FileMetaCustomProfileValueName) as string;
             }
 
             // If our private key recording the custom profile used is present, go with that
@@ -527,8 +543,7 @@ namespace FileMetadataAssociationManager
             }
 #if x64
             // On 64-bit machines, check that we have a 32-bit property handler, as we now set up both 
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(false))
             {
                 using (RegistryKey handler = handlers.OpenSubKey(Name, false))
                 {
@@ -631,8 +646,7 @@ namespace FileMetadataAssociationManager
         {
 #if x64
             // On 64-bit machines, remove the 32-bit property handler, as we set up both 
-            using (RegistryKey handlers = RegistryExtensions.OpenBaseKey(RegistryHive.LocalMachine, RegistryExtensions.RegistryHiveType.X86).
-                                            OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers", true))
+            using (RegistryKey handlers = Open32BitPropertyHandlers(true))
             {
                 bool delete = false;
                 using (RegistryKey handler = handlers.OpenSubKey(Name, true))
@@ -649,7 +663,7 @@ namespace FileMetadataAssociationManager
                         {
                             // Only delete the sub key if it points to our handler
                             var temp = handler.GetValue(null) as string;
-                            delete = (temp != null && temp == OurPropertyHandlerGuid32);
+                            delete = IsSameGuid(temp, OurPropertyHandlerGuid32);
                         }
                     }
                 }
@@ -779,7 +793,7 @@ namespace FileMetadataAssociationManager
                         return null;
                 }
                 else
-                    progid = (string)extKey.GetValue(null);
+                    progid = extKey.GetValue(null) as string;
             }
 
             string targetName;
@@ -833,28 +847,41 @@ namespace FileMetadataAssociationManager
 
         private string GetHandlerTitle(string handlerGuid)
         {
+            // A handler whose registration cannot be read, or is not text, is shown by its CLSID
             string handlerTitle = null;
-            var cls = Registry.ClassesRoot.OpenSubKey(@"CLSID\" + handlerGuid);
-            if (cls != null)
+            try
             {
-                handlerTitle = (string)cls.GetValue(null);
-                if (handlerTitle == null)
+                using (var cls = Registry.ClassesRoot.OpenSubKey(@"CLSID\" + handlerGuid))
                 {
-                    // No name - check for shell handlers
-                    if (handlerGuid == "{66742402-F9B9-11D1-A202-0000F81FEDEE}" ||
-                        handlerGuid == "{0AFCCBA6-BF90-4A4E-8482-0AC960981F5B}")
-                        handlerTitle = "Windows Shell";
-                    else
+                    if (cls != null)
                     {
-                        // Else resort to the dll path
-                        var ps = cls.OpenSubKey("InProcServer32");
-                        if (ps != null)
-                            handlerTitle = (string)ps.GetValue(null);
+                        handlerTitle = cls.GetValue(null) as string;
+                        if (String.IsNullOrEmpty(handlerTitle))
+                        {
+                            // No name - check for shell handlers
+                            if (IsSameGuid(handlerGuid, "{66742402-F9B9-11D1-A202-0000F81FEDEE}") ||
+                                IsSameGuid(handlerGuid, "{0AFCCBA6-BF90-4A4E-8482-0AC960981F5B}"))
+                                handlerTitle = "Windows Shell";
+                            else
+                            {
+                                // Else resort to the dll path
+                                using (var ps = cls.OpenSubKey("InProcServer32"))
+                                {
+                                    if (ps != null)
+                                        handlerTitle = ps.GetValue(null) as string;
+                                }
+                            }
+                        }
                     }
                 }
             }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException ||
+                                       ex is System.IO.IOException || ex is ArgumentException)
+            {
+                handlerTitle = null;
+            }
 
-            return handlerTitle;
+            return String.IsNullOrEmpty(handlerTitle) ? null : handlerTitle;
         }
 
         public event PropertyChangedEventHandler PropertyChanged;

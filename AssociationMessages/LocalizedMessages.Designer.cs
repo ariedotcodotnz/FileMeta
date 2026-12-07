@@ -554,5 +554,59 @@ namespace AssociationMessages {
                 return ResourceManager.GetString("XmlWriteError", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The details have been written to {0}.
+        /// </summary>
+        public static string ErrorDetailsLogged {
+            get {
+                return ResourceManager.GetString("ErrorDetailsLogged", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Not everything that File Meta Association Manager needs could be read, so some file extensions or pr[rest of string was truncated].
+        /// </summary>
+        public static string ErrorStarting {
+            get {
+                return ResourceManager.GetString("ErrorStarting", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Add {0}.
+        /// </summary>
+        public static string AddExtension {
+            get {
+                return ResourceManager.GetString("AddExtension", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} is not in the list. Add it, to give it the File Meta handler..
+        /// </summary>
+        public static string AddExtensionTip {
+            get {
+                return ResourceManager.GetString("AddExtensionTip", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The settings could not be saved..
+        /// </summary>
+        public static string SettingsNotSaved {
+            get {
+                return ResourceManager.GetString("SettingsNotSaved", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Your own settings in HKEY_CURRENT_USER\Software\FileMeta take the place of these for you: {0}.
+        /// </summary>
+        public static string SettingsOverridden {
+            get {
+                return ResourceManager.GetString("SettingsOverridden", resourceCulture);
+            }
+        }
     }
 }

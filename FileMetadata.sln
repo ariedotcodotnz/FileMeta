@@ -1,6 +1,8 @@
 ﻿
-Microsoft Visual Studio Solution File, Format Version 11.00
-# Visual Studio 2010
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "FileMetaPropertyHandler", "PropertyHandler\PropertyHandler.vcxproj", "{9A425E8E-90B6-4A69-BB97-F858D6F79407}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "FileMetaContextMenuHandler", "ContextMenuHandler\ContextMenuHandler.vcxproj", "{C49FF559-B840-4BC8-BC85-A0020BAE8D06}"
@@ -11,13 +13,15 @@ Project("{930C7802-8A8C-48F9-8165-68863BCCD9DD}") = "Setup", "Setup\Setup.wixpro
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CommandLine", "CommandLine\FileMeta.vcxproj", "{8E86EBF1-8B1F-4035-A21B-3A566FF04C7F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GongSolutions.Wpf.DragDrop (NET35)", "GongSolutions.Wpf.DragDrop\GongSolutions.Wpf.DragDrop (NET35).csproj", "{0C6674CC-6D49-414A-9B41-D4E175028FFB}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GongSolutions.Wpf.DragDrop", "GongSolutions.Wpf.DragDrop\GongSolutions.Wpf.DragDrop.csproj", "{0C6674CC-6D49-414A-9B41-D4E175028FFB}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{04B76814-BD15-451D-9E11-0365A92457B0}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommandLineAssociationManager", "CommandLineAssociationManager\CommandLineAssociationManager.csproj", "{4198D440-3C47-4183-B28A-E2B10FDEF045}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AssociationMessages", "AssociationMessages\AssociationMessages.csproj", "{28675CF5-7653-4EB7-91AC-B08BB04DA246}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "HandlerTest", "Tests\HandlerTest\HandlerTest.vcxproj", "{EE1A8953-526C-4E1D-9C38-87519B2A68D9}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -61,14 +65,10 @@ Global
 		{DF556225-1366-45F7-BD00-7465BA300F05}.Release|x86.Build.0 = Release|x86
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Debug|Any CPU.ActiveCfg = Debug|x64
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Debug|x64.ActiveCfg = Debug|x64
-		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Debug|x64.Build.0 = Debug|x64
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Debug|x86.ActiveCfg = Debug|x86
-		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Debug|x86.Build.0 = Debug|x86
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Release|Any CPU.ActiveCfg = Release|x64
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Release|x64.ActiveCfg = Release|x64
-		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Release|x64.Build.0 = Release|x64
 		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Release|x86.ActiveCfg = Release|x86
-		{B6A6838F-E450-49E2-99DC-E2B99B28DBF3}.Release|x86.Build.0 = Release|x86
 		{8E86EBF1-8B1F-4035-A21B-3A566FF04C7F}.Debug|Any CPU.ActiveCfg = Debug|x64
 		{8E86EBF1-8B1F-4035-A21B-3A566FF04C7F}.Debug|x64.ActiveCfg = Debug|x64
 		{8E86EBF1-8B1F-4035-A21B-3A566FF04C7F}.Debug|x64.Build.0 = Debug|x64
@@ -113,6 +113,16 @@ Global
 		{28675CF5-7653-4EB7-91AC-B08BB04DA246}.Release|x64.Build.0 = Release|Any CPU
 		{28675CF5-7653-4EB7-91AC-B08BB04DA246}.Release|x86.ActiveCfg = Release|Any CPU
 		{28675CF5-7653-4EB7-91AC-B08BB04DA246}.Release|x86.Build.0 = Release|Any CPU
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Debug|x64.ActiveCfg = Debug|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Debug|x64.Build.0 = Debug|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Debug|x86.ActiveCfg = Debug|Win32
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Debug|x86.Build.0 = Debug|Win32
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Release|Any CPU.ActiveCfg = Release|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Release|x64.ActiveCfg = Release|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Release|x64.Build.0 = Release|x64
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Release|x86.ActiveCfg = Release|Win32
+		{EE1A8953-526C-4E1D-9C38-87519B2A68D9}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

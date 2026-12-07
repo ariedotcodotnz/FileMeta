@@ -282,4 +282,22 @@
   <data name="WindowsWontExtendHandler" xml:space="preserve">
     <value>Windows will not allow the handler for {0} to be extended. Using profile with Windows handler.</value>
   </data>
+  <data name="ErrorDetailsLogged" xml:space="preserve">
+    <value>The details have been written to {0}</value>
+  </data>
+  <data name="ErrorStarting" xml:space="preserve">
+    <value>Not everything that File Meta Association Manager needs could be read, so some file extensions or profiles may be missing.</value>
+  </data>
+  <data name="AddExtension" xml:space="preserve">
+    <value>Add {0}</value>
+  </data>
+  <data name="AddExtensionTip" xml:space="preserve">
+    <value>{0} is not in the list. Add it, to give it the File Meta handler.</value>
+  </data>
+  <data name="SettingsNotSaved" xml:space="preserve">
+    <value>The settings could not be saved.</value>
+  </data>
+  <data name="SettingsOverridden" xml:space="preserve">
+    <value>Your own settings in HKEY_CURRENT_USER\Software\FileMeta take the place of these for you: {0}</value>
+  </data>
 </root>

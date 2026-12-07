@@ -1,0 +1,248 @@
+# Builds File Meta and its installers, installs it on Windows Server 2022 and 2025 (which share their code with
+# Windows 10 and Windows 11), tests it as installed, and removes it again, and checks that it upgrades File Meta 1.6.
+# A tag such as v1.7.0 also makes a draft release with the installers, to be checked and published by hand.
+name: Build and test
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the programs and installers
+        run: .\build.ps1
+
+      - name: Test the 64-bit handlers without installing them
+        run: |
+          .\x64\Release\HandlerTest.exe .\x64\Release\FileMetaPropertyHandler.dll "$env:RUNNER_TEMP\handlers64" --context-menu .\x64\Release\FileMetaContextMenuHandler.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test the 32-bit handlers without installing them
+        run: |
+          .\Release\HandlerTest.exe .\Release\FileMetaPropertyHandler.dll "$env:RUNNER_TEMP\handlers32" --context-menu .\Release\FileMetaContextMenuHandler.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers
+          path: artifacts/*.msi
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs
+          if-no-files-found: error
+          path: |
+            x64/Release/*.exe
+            x64/Release/*.dll
+            x64/Release/*.pdb
+            Release/*.exe
+            Release/*.dll
+            Release/*.pdb
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      LOGS: ${{ github.workspace }}\logs
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: installers
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs
+          path: programs
+
+      - name: Install File Meta
+        run: |
+          New-Item -ItemType Directory $env:LOGS -Force | Out-Null
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\install.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installing failed with exit code $($p.ExitCode)" }
+
+      - name: Check what was installed
+        run: .\Tests\Test-Installation.ps1
+
+      - name: Add File Meta's property handler for .fmtest and .jpg files
+        run: |
+          $assoc = "$env:ProgramFiles\File Metadata\FileMetaAssoc.exe"
+          & $assoc -a -p=Simple .fmtest .jpg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $assoc -l
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # .jpg keeps Windows' own property handler, chained behind File Meta's
+          $jpg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers\.jpg'
+          Write-Host ".jpg: $($jpg.'(default)'), chained to $($jpg.Chained)"
+          if (-not $jpg.Chained) { throw '.jpg has no chained property handler' }
+
+      - name: Test the 64-bit handlers as installed
+        run: |
+          $folder = "$env:ProgramFiles\File Metadata"
+          programs\x64\Release\HandlerTest.exe "$folder\FileMetaPropertyHandler.dll" "$env:RUNNER_TEMP\installed64" --registered --context-menu "$folder\FileMetaContextMenuHandler.dll"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test the 32-bit property handler as installed
+        run: |
+          programs\Release\HandlerTest.exe "${env:ProgramFiles(x86)}\File Metadata\FileMetaPropertyHandler.dll" "$env:RUNNER_TEMP\installed32" --registered
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test the command line utility
+        run: .\CommandLine\CommandLineTest\Test-CommandLine.ps1
+
+      - name: Remove File Meta's property handler from .fmtest and .jpg files
+        run: |
+          $original = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers\.jpg').Chained
+          & "$env:ProgramFiles\File Metadata\FileMetaAssoc.exe" -r .fmtest .jpg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $jpg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers\.jpg'
+          if ($jpg.'(default)' -ne $original -or $jpg.PSObject.Properties['Chained']) {
+            throw ".jpg was not given back its own property handler, $original"
+          }
+
+      - name: Install and remove the command line utility's own installer alongside
+        run: |
+          $msi = (Get-Item installers\FileMetaCommandLine-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\install-cli.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installing failed with exit code $($p.ExitCode)" }
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart /l*v `"$env:LOGS\uninstall-cli.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Removing failed with exit code $($p.ExitCode)" }
+          # Both installers install FileMeta.exe, so removing one leaves it for the other
+          if (-not (Test-Path "$env:ProgramFiles\File Metadata\FileMeta.exe")) { throw 'FileMeta.exe was removed with the command line installer' }
+
+      - name: Remove File Meta
+        run: |
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart /l*v `"$env:LOGS\uninstall.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Removing failed with exit code $($p.ExitCode)" }
+
+      - name: Check that everything was removed
+        run: .\Tests\Test-Installation.ps1 -Removed
+
+      - name: Check that the 32-bit installer will not install on 64-bit Windows
+        run: |
+          $msi = (Get-Item installers\FileMeta-*-x86.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\install-x86.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 1603) { throw "The 32-bit installer returned $($p.ExitCode), not 1603" }
+          if (-not (Select-String -Path "$env:LOGS\install-x86.log" -Pattern 'use the 64-bit installer' -Quiet)) {
+            throw 'The 32-bit installer did not say to use the 64-bit installer'
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-${{ matrix.os }}
+          path: logs/
+          if-no-files-found: ignore
+
+  upgrade:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      LOGS: ${{ github.workspace }}\logs
+      HANDLERS: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: installers
+
+      - name: Install File Meta 1.6, from Dijji's repository
+        run: |
+          New-Item -ItemType Directory $env:LOGS -Force | Out-Null
+          $msi = "$env:RUNNER_TEMP\FileMeta-1.6-x64.msi"
+          Invoke-WebRequest https://github.com/Dijji/FileMeta/releases/download/v1.6/FileMeta.x64.msi -OutFile $msi
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\install-1.6.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installing 1.6 failed with exit code $($p.ExitCode)" }
+
+      - name: Set up .fmtest files with File Meta 1.6, and give one some metadata
+        run: |
+          $folder = "$env:ProgramFiles\File Metadata"
+          & "$folder\FileMetaAssoc.exe" -a -p=Simple .fmtest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $file = "$env:RUNNER_TEMP\upgrade.fmtest"
+          Set-Content $file 'FileMeta test file'
+          & "$folder\FileMeta.exe" -i "-x=$pwd\CommandLine\CommandLineTest\fewprops.txt.metadata.xml" $file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upgrade to this version
+        run: |
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\upgrade.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Upgrading failed with exit code $($p.ExitCode)" }
+
+      - name: Check what was installed
+        run: .\Tests\Test-Installation.ps1
+
+      - name: Check that .fmtest files and their metadata are as they were
+        run: |
+          $handler = (Get-ItemProperty "$env:HANDLERS\.fmtest").'(default)'
+          if ($handler -ne '{D06391EE-2FEB-419B-9667-AD160D0849F3}') { throw ".fmtest has the property handler $handler" }
+          $comment = & "$env:ProgramFiles\File Metadata\FileMeta.exe" -g=Comment "$env:RUNNER_TEMP\upgrade.fmtest"
+          if ($LASTEXITCODE -or $comment -ne 'comment1') { throw "The comment written with 1.6 reads as '$comment'" }
+
+      - name: Remove File Meta
+        run: |
+          & "$env:ProgramFiles\File Metadata\FileMetaAssoc.exe" -r .fmtest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart /l*v `"$env:LOGS\uninstall.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Removing failed with exit code $($p.ExitCode)" }
+
+      - name: Check that everything was removed
+        run: .\Tests\Test-Installation.ps1 -Removed
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upgrade-logs-${{ matrix.os }}
+          path: logs/
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, test, upgrade]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: installers
+
+      - name: Make a draft release with the installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/*.msi --repo "$GITHUB_REPOSITORY" \
+            --draft --generate-notes --title "File Meta ${GITHUB_REF_NAME#v}"
