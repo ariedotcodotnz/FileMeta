@@ -13,6 +13,7 @@ Thanks to Alek Davis for the 32/64-bit strategy: http://alekdavis.blogspot.co.uk
 <?define PlatformPropertyCLSID = "{D06391EE-2FEB-419B-9667-AD160D0849F3}" ?>
 <?define PlatformPropertyCLSID32 = "{60211757-EF87-465E-B6C1-B37CF98295F9}" ?>
 <?define PlatformContextMenuCLSID = "{28D14D00-2D80-4956-9657-9D50C8BB47A5}" ?>
+<?define PlatformExportContextMenuCLSID = "{DE4C4CAF-C564-4EEA-9FF7-C46FB8023818}" ?>
 <?define PlatformChainedHostCLSID = "{1D453596-E36A-46EB-9225-B0F0844463C6}" ?>
 <?define PlatformChainedHostAppID = "{3CAE7EE6-E1F1-4436-A503-E10EF6412041}" ?>
 <?define PlatformChainedHostCLSID32 = "{27422467-5C0B-418E-BBE7-7573FDA1EACC}" ?>
@@ -22,6 +23,7 @@ Thanks to Alek Davis for the 32/64-bit strategy: http://alekdavis.blogspot.co.uk
 <?define ProductUpgradeCode = "B3F90F1E-2972-4D39-A066-E052EE5DE515" ?>
 <?define PlatformPropertyCLSID = "{60211757-EF87-465E-B6C1-B37CF98295F9}" ?>
 <?define PlatformContextMenuCLSID = "{DA38301B-BE91-4397-B2C8-E27A0BD80CC5}" ?>
+<?define PlatformExportContextMenuCLSID = "{5A677F18-527D-42B3-BAA0-9785D3A8256F}" ?>
 <?define PlatformChainedHostCLSID = "{27422467-5C0B-418E-BBE7-7573FDA1EACC}" ?>
 <?define PlatformChainedHostAppID = "{B8289101-A4F4-4EA9-AA8B-52B3DE362005}" ?>
 <?endif?>
@@ -111,6 +113,8 @@ Thanks to Alek Davis for the 32/64-bit strategy: http://alekdavis.blogspot.co.uk
     <Component Id="COMP_ContextMenuHandler" Directory="INSTALLFOLDER" Guid="6D5DD627-726C-4892-9667-30A9C4F544FF">
       <File Id="FILE_ContextMenuHandler" KeyPath="yes" Source="$(var.NativeDir)FileMetaContextMenuHandler.dll">
         <Class Id="$(var.PlatformContextMenuCLSID)" Context="InprocServer32" Description="File Meta Stream Context Menu Handler" ThreadingModel="both" />
+        <!-- Offers only Export, for file types whose own property handler Windows will not let File Meta's replace -->
+        <Class Id="$(var.PlatformExportContextMenuCLSID)" Context="InprocServer32" Description="File Metadata Export Context Menu Handler" ThreadingModel="both" />
       </File>
     </Component>
 
