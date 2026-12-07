@@ -30,6 +30,7 @@ namespace FileMetadataAssociationManager
         public ProfilesWindow(State state)
         {
             InitializeComponent();
+            MainWindow.FitToScreen(this);
             this.state = state;
 
             if (state.AllProperties.Count == 0)

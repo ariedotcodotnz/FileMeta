@@ -572,5 +572,23 @@ namespace AssociationMessages {
                 return ResourceManager.GetString("ErrorStarting", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Add {0}.
+        /// </summary>
+        public static string AddExtension {
+            get {
+                return ResourceManager.GetString("AddExtension", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} is not in the list. Add it, to give it the File Meta handler..
+        /// </summary>
+        public static string AddExtensionTip {
+            get {
+                return ResourceManager.GetString("AddExtensionTip", resourceCulture);
+            }
+        }
     }
 }

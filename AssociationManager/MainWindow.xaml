@@ -5,7 +5,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:scm="clr-namespace:System.ComponentModel;assembly=WindowsBase"
         xmlns:dat="clr-namespace:System.Windows.Data;assembly=PresentationFramework"
-        Title="File Meta Association Manager" Height="800" Width="1000" FontSize="12" Loaded="Window_Loaded" 
+        Title="File Meta Association Manager" Height="800" Width="1000" MinHeight="400" MinWidth="700" FontSize="12" Loaded="Window_Loaded" 
         Icon="/FileMetaAssociationManager;component/Resources/tag.ico" Closing="Window_Closing" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Uid="Style_1" TargetType="TextBlock" x:Key="ColorByRestriction">
@@ -26,7 +26,8 @@
             <ColumnDefinition x:Uid="ColumnDefinition_9" Width="3*"/>
             <ColumnDefinition x:Uid="ColumnDefinition_2" Width="5*"/>
         </Grid.ColumnDefinitions>
-        <StackPanel x:Uid="StackPanel_1" Grid.Column="0" Margin="0,30,0,0">
+        <ScrollViewer x:Uid="ScrollViewer_1" Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Uid="StackPanel_1" Margin="0,30,0,10">
             <TextBlock x:Uid="TextBlock_6" Text="To add metadata for extension:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold"  Margin="5,0,0,0"/>
             <StackPanel x:Uid="StackPanel_2" Orientation="Horizontal" Margin="0,15,0,0">
                 <TextBlock x:Uid="TextBlock_7" Text="1." FontSize="12" Margin="5,0,0,0"/>
@@ -46,21 +47,22 @@
             </ComboBox>
             <TextBlock x:Uid="TextBlock_11" Text="3. " FontSize="12" Margin="5,5,0,5"/>
             <Button x:Uid="addHandler" Content="Add File Meta Handler" Height="23" Name="addHandler" Margin="10,0,15,0" FontSize="12" Click="addHandler_Click" IsEnabled="{Binding Path=CanAddPropertyHandlerEtc}" />
-            <TextBlock x:Uid="TextBlock_12" Text="To remove handler for extension:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,50,0,0"/>
+            <TextBlock x:Uid="TextBlock_12" Text="To remove handler for extension:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,40,0,0"/>
             <StackPanel x:Uid="StackPanel_4" Orientation="Horizontal" Margin="0,15,0,0">
                 <TextBlock x:Uid="TextBlock_13" Text="1." FontSize="12" Margin="5,0,0,0"/>
                 <TextBlock x:Uid="TextBlock_14" Text="Select one or more File Extensions with the File Meta Property Handler" FontSize="12" Width="175" Margin="5,0,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <TextBlock x:Uid="TextBlock_15" Text="2." FontSize="12" Margin="5,10,0,5"/>
             <Button x:Uid="removeHandler" Content="Remove File Meta Handler" Height="23" Name="removeHandler" Margin="10,0,15,0" FontSize="12" Click="removeHandler_Click" IsEnabled="{Binding Path=CanRemovePropertyHandlerEtc}" />
-            <TextBlock x:Uid="TextBlock_18" Text="To manage custom profiles:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,50,0,10"/>
+            <TextBlock x:Uid="TextBlock_18" Text="To manage custom profiles:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,40,0,10"/>
             <Button x:Uid="advanced" Content="Custom Profiles..." Height="23" Name="profiles" Margin="10,0,15,0" FontSize="12" Click="profiles_Click"  />
-            <TextBlock x:Uid="TextBlock_19" Text="To restart Explorer:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,40,0,10"/>
+            <TextBlock x:Uid="TextBlock_19" Text="To restart Explorer:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,30,0,10"/>
             <Button x:Uid="restartExplorer" Content="Restart Explorer" Height="23" Name="restartExplorer" Margin="10,0,15,0" FontSize="12" Click="restartExplorer_Click"  />
-            <TextBlock x:Uid="TextBlock_19a" Text="To update registry for 1.5:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,40,0,10"/>
+            <TextBlock x:Uid="TextBlock_19a" Text="To update registry for 1.5:" TextWrapping="Wrap" FontSize="12" FontWeight="Bold" Margin="5,30,0,10"/>
             <Button x:Uid="updateRegistry" Content="Update Registry" Height="23" Name="updateRegistry" Margin="10,0,15,0" FontSize="12" Click="updateRegistry_Click"  />
-            <TextBlock x:Uid="Label_3" Text="{Binding Path=Restrictions}" TextWrapping="Wrap" Margin="5,90,0,0" FontSize="12" Style="{StaticResource ColorByRestriction}" />
+            <TextBlock x:Uid="Label_3" Text="{Binding Path=Restrictions}" TextWrapping="Wrap" Margin="5,25,5,0" FontSize="12" Style="{StaticResource ColorByRestriction}" />
         </StackPanel>
+        </ScrollViewer>
         <Grid x:Uid="Grid_2" Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition x:Uid="RowDefinition_1" Height="25"/>
@@ -70,17 +72,27 @@
             <Grid x:Uid="Grid_9" Grid.Row="0" >
                 <Label x:Uid="Label_1" Content="File Extensions:"  FontSize="12" VerticalAlignment="Bottom" HorizontalAlignment="Center"/>
              </Grid>
-            <Grid x:Uid="Grid_10" Grid.Row="1" >
-                <Button x:Uid="refresh" Name="refresh" Width="20" Height="20" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,0" 
+            <DockPanel x:Uid="Grid_10" Grid.Row="1" LastChildFill="True">
+                <Button x:Uid="refresh" Name="refresh" DockPanel.Dock="Right" Width="20" Height="20" VerticalAlignment="Center" Margin="4,0,0,0" 
                         Click="refresh_Click" Visibility="{Binding SortRequired, Converter={StaticResource TrueToVisibleConverter}}">
                     <Image x:Uid="Image_1" Source="/FileMetaAssociationManager;component/Resources/refresh.ico" />
                 </Button>
-            </Grid>
+                <Button x:Uid="addExtension" Name="addExtension" DockPanel.Dock="Right" Height="21" Padding="6,0" VerticalAlignment="Center" Margin="4,0,0,0"
+                        Content="{Binding AddExtensionLabel}" ToolTip="{Binding AddExtensionTip}" Click="addExtension_Click"
+                        Visibility="{Binding CanAddExtension, Converter={StaticResource TrueToVisibleConverter}}" />
+                <Grid x:Uid="Grid_12">
+                    <TextBox x:Uid="filterExtensions" Name="filterExtensions" Height="21" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                             Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" KeyDown="filterExtensions_KeyDown" />
+                    <TextBlock x:Uid="TextBlock_21" Text="Find or add an extension" Foreground="Gray" Margin="5,0,0,0" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" IsHitTestVisible="False"
+                               Visibility="{Binding IsFilterEmpty, Converter={StaticResource TrueToVisibleConverter}}" />
+                </Grid>
+            </DockPanel>
             <ListView x:Uid="listExtensions" Grid.Row="2"  Name="listExtensions" Margin="0,0,0,0" ItemsSource="{Binding Path=Extensions}"
                       FontSize="12" SelectionChanged="listExtensions_SelectionChanged" Foreground="Black" TextSearch.TextPath="Name">
                 <ListView.View>
                     <GridView x:Uid="GridView_1">
-                        <GridViewColumn x:Uid="GridViewColumn_1" Width="50" Header="Name" >
+                        <GridViewColumn x:Uid="GridViewColumn_1" Width="70" Header="Name" >
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate x:Uid="DataTemplate_4">
                                     <TextBlock x:Uid="TextBlock_16" Text="{Binding Path=Name}" FontWeight="{Binding Path=Weight}" />

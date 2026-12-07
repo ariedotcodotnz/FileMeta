@@ -408,9 +408,17 @@ namespace FileMetadataAssociationManager
             {
                 foreach (string name in handlers != null ? handlers.GetSubKeyNames() : new string[0])
                 {
+                    // An extension can have a handler without being otherwise known to Windows, as when it was given
+                    // one by hand, or after it was added to the list (upstream issue #42)
                     Extension e;
                     if (!dictExtensions.TryGetValue(name, out e))
-                        continue;
+                    {
+                        if (!name.StartsWith(".") || name.Length < 2)
+                            continue;
+                        e = new Extension() { Name = name, State = this };
+                        dictExtensions.Add(name, e);
+                        Extensions.Add(e);
+                    }
 
                     try
                     {

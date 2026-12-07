@@ -288,4 +288,10 @@
   <data name="ErrorStarting" xml:space="preserve">
     <value>Not everything that File Meta Association Manager needs could be read, so some file extensions or profiles may be missing.</value>
   </data>
+  <data name="AddExtension" xml:space="preserve">
+    <value>Add {0}</value>
+  </data>
+  <data name="AddExtensionTip" xml:space="preserve">
+    <value>{0} is not in the list. Add it, to give it the File Meta handler.</value>
+  </data>
 </root>
