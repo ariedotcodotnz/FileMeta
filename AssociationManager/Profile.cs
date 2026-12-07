@@ -312,6 +312,13 @@ namespace FileMetadataAssociationManager
                 {
                     // put following entries under the specified group
                     string group = parts[2];
+
+                    // From version 1.6, a group added to a custom profile was saved with the name Explorer shows
+                    // for it appended, as in "Camera (Camera)", which Windows does not recognise.
+                    // A group's own name has no spaces.
+                    int shown = group.IndexOf(" (");
+                    if (shown > 0)
+                        group = group.Substring(0, shown);
                     if (!groups.TryGetValue(group, out curr))
                     {
                         // Mark the TreeItem as a group property

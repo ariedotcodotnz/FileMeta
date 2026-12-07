@@ -163,8 +163,13 @@ namespace FileMetadataAssociationManager
                             propGroup = root.Children.Where(x => x.Name == "PropGroup").FirstOrDefault();
                             if (propGroup != null)
                             {
+                                // By the group's own name, not the name shown in the tree, which includes the name
+                                // Explorer shows for it, and would be saved in profiles as a group Windows does not know
                                 foreach (TreeItem ti in propGroup.Children)
-                                    GroupProperties.Add(ti.Name);
+                                {
+                                    var sp = ti.Item as SystemProperty;
+                                    GroupProperties.Add(sp != null ? LastPartOf(sp.FullName) : ti.Name);
+                                }
                                 root.RemoveChild(propGroup);
                             }
 
