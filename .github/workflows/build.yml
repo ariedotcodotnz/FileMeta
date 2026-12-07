@@ -1,6 +1,6 @@
 # Builds File Meta and its installers, installs it on Windows Server 2022 and 2025 (which share their code with
-# Windows 10 and Windows 11), tests it as installed, and removes it again. A tag such as v1.7.0 also makes a draft
-# release with the installers, to be checked and published by hand.
+# Windows 10 and Windows 11), tests it as installed, and removes it again, and checks that it upgrades File Meta 1.6.
+# A tag such as v1.7.0 also makes a draft release with the installers, to be checked and published by hand.
 name: Build and test
 
 on:
@@ -157,9 +157,79 @@ jobs:
           path: logs/
           if-no-files-found: ignore
 
+  upgrade:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      LOGS: ${{ github.workspace }}\logs
+      HANDLERS: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PropertySystem\PropertyHandlers
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: installers
+
+      - name: Install File Meta 1.6, from Dijji's repository
+        run: |
+          New-Item -ItemType Directory $env:LOGS -Force | Out-Null
+          $msi = "$env:RUNNER_TEMP\FileMeta-1.6-x64.msi"
+          Invoke-WebRequest https://github.com/Dijji/FileMeta/releases/download/v1.6/FileMeta.x64.msi -OutFile $msi
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\install-1.6.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installing 1.6 failed with exit code $($p.ExitCode)" }
+
+      - name: Set up .fmtest files with File Meta 1.6, and give one some metadata
+        run: |
+          $folder = "$env:ProgramFiles\File Metadata"
+          & "$folder\FileMetaAssoc.exe" -a -p=Simple .fmtest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $file = "$env:RUNNER_TEMP\upgrade.fmtest"
+          Set-Content $file 'FileMeta test file'
+          & "$folder\FileMeta.exe" -i "-x=$pwd\CommandLine\CommandLineTest\fewprops.txt.metadata.xml" $file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upgrade to this version
+        run: |
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$env:LOGS\upgrade.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Upgrading failed with exit code $($p.ExitCode)" }
+
+      - name: Check what was installed
+        run: .\Tests\Test-Installation.ps1
+
+      - name: Check that .fmtest files and their metadata are as they were
+        run: |
+          $handler = (Get-ItemProperty "$env:HANDLERS\.fmtest").'(default)'
+          if ($handler -ne '{D06391EE-2FEB-419B-9667-AD160D0849F3}') { throw ".fmtest has the property handler $handler" }
+          $comment = & "$env:ProgramFiles\File Metadata\FileMeta.exe" -g=Comment "$env:RUNNER_TEMP\upgrade.fmtest"
+          if ($LASTEXITCODE -or $comment -ne 'comment1') { throw "The comment written with 1.6 reads as '$comment'" }
+
+      - name: Remove File Meta
+        run: |
+          & "$env:ProgramFiles\File Metadata\FileMetaAssoc.exe" -r .fmtest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $msi = (Get-Item installers\FileMeta-*-x64.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart /l*v `"$env:LOGS\uninstall.log`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "Removing failed with exit code $($p.ExitCode)" }
+
+      - name: Check that everything was removed
+        run: .\Tests\Test-Installation.ps1 -Removed
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upgrade-logs-${{ matrix.os }}
+          path: logs/
+          if-no-files-found: ignore
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, test]
+    needs: [build, test, upgrade]
     runs-on: ubuntu-latest
     permissions:
       contents: write
